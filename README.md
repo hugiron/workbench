@@ -10,13 +10,17 @@ Remote development stack, reachable only from your Tailscale network:
 
 There are no passwords: access is controlled by the Tailscale policy (step 1).
 
+**Install first:** [just](https://just.systems/man/en/packages.html), [Docker Engine](https://docs.docker.com/engine/install/)
+and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
+
 ```
+justfile           → the `just run` command
 docker-compose.yml
-.env.example       → copy to .env (secrets, not in git)
+.env.example       → template for .env (secrets, not in git)
 config/opencode/   → OpenCode config: opencode.jsonc, AGENTS.md, skills/, agents/, commands/
 config/caddy/      → project picker for VS Code
 workspaces/        → projects, one folder each (not in git)
-.state/             → service data (not in git)
+.state/            → service data (not in git)
 ```
 
 ## Setup
@@ -25,53 +29,37 @@ workspaces/        → projects, one folder each (not in git)
 
 In the [admin console](https://login.tailscale.com/admin):
 
-1. **DNS**: enable **MagicDNS** and **HTTPS Certificates**. Note the tailnet DNS name, such as `tail1234.ts.net`.
-2. **Access controls**: add the tag, access for yourself, and automatic approval of the services:
+1. **DNS**: enable **MagicDNS** and **HTTPS Certificates**.
+2. **Access controls**: add these entries to the existing sections and leave the other rules as they are:
 
    ```jsonc
-   "tagOwners": { "tag:workbench": ["autogroup:admin"] },
+   "tagOwners": {
+     "tag:workbench": ["autogroup:admin"]
+   },
    "grants": [
-     // replace you@example.com with your Tailscale login
+     // your Tailscale login instead of you@example.com
      { "src": ["you@example.com"], "dst": ["svc:ai", "svc:code", "svc:task"], "ip": ["443"] }
-   ],
-   "autoApprovers": {
-     "services": {
-       "svc:ai": ["tag:workbench"],
-       "svc:code": ["tag:workbench"],
-       "svc:task": ["tag:workbench"]
-     }
-   }
+   ]
    ```
 
-   Remove the default "allow all" rule, otherwise the whole tailnet gets access.
+   If the policy also has an "allow all" rule (the default), the whole tailnet can open these addresses.
 3. **Services → Advertise → Define a Service**: create `ai`, `code` and `task`, each with the endpoint `tcp:443`.
 4. **Settings → Keys → Generate auth key**: one-off, with the `tag:workbench` tag.
 
-### 2. Configuration
+### 2. Start
 
-Docker with Compose 2.23.1+ is required. On the machine that will run the stack:
-
-```bash
-cp .env.example .env
-```
-
-Fill in every variable in `.env`; the comments there explain them.
-
-**Linux only**: create the data directories with the right owners.
+On the machine that will run the stack:
 
 ```bash
-mkdir -p .state/openchamber .state/opencode .state/code-server .state/ssh .state/backlog workspaces
-sudo chown -R 1000:1000 .state/openchamber .state/opencode .state/code-server .state/ssh workspaces
-sudo chown -R 65532:65532 .state/backlog
+just run
 ```
 
-### 3. Start
+The first run creates `.env` and stops: fill it in as its comments explain, then run the command again.
 
-```bash
-docker compose up -d
-```
+### 3. Approve the services
 
-The first visit to each address takes a few seconds while Tailscale issues the certificate.
+In **Services** in the admin console, open `ai`, `code` and `task` and click **Approve** next to the `workbench` machine.
+This is needed once. The first visit to each address takes a few seconds while Tailscale issues the certificate.
 
 ### 4. Git access
 
@@ -122,10 +110,10 @@ This overwrites the file, so keep your own rules in a separate file and list it 
 
 ## Day-to-day
 
-After any change in this repository or in `.env` (skills, agents, providers, configs), restart the whole stack:
+To start the stack or apply any change in this repository or in `.env` (skills, agents, configs):
 
 ```bash
-docker compose up -d --force-recreate
+just run
 ```
 
 Running agent sessions and terminals are interrupted; the data stays in `.state/`.
