@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; }
+  ul { list-style: none; padding: 0; }
+  a { display: block; padding: .6rem .8rem; border-radius: .4rem; text-decoration: none; }
+  a:hover, a:focus { background: color-mix(in srgb, currentColor 12%, transparent); }
+</style>
+</head>
+<body>
+<h1>Projects</h1>
+<ul>
+{{- range listFiles "/workspaces" | sortAlpha }}
+{{- if and (not (hasPrefix "." .)) (fileStat (printf "/workspaces/%s" .)).IsDir }}
+  <li><a href="/?folder=/home/openchamber/workspaces/{{ . | urlquery }}">{{ . | html }}</a></li>
+{{- end }}
+{{- else }}
+  <li>No projects yet: clone a repository into workspaces/.</li>
+{{- end }}
+</ul>
+</body>
+</html>

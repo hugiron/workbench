@@ -1,0 +1,44 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	bind 127.0.0.1
+
+	# VS Code opens a folder by loading "/?folder=<path>". Only direct children of workspaces/ are allowed.
+	@window path / /vscode /vscode/
+	handle @window {
+		@project {
+			not query workspace=*
+			vars_regexp {query.folder} ^/home/openchamber/workspaces/[^/.][^/]*/?$
+		}
+		handle @project {
+			reverse_proxy 127.0.0.1:8081
+		}
+
+		# A path inside a project opens the project itself
+		@inside {
+			not query workspace=*
+			vars_regexp inside {query.folder} ^/home/openchamber/workspaces/([A-Za-z0-9_-][A-Za-z0-9._-]*)/.+$
+		}
+		handle @inside {
+			redir * /?folder=/home/openchamber/workspaces/{re.inside.1}
+		}
+
+		# Anything else shows the list of projects
+		handle {
+			root /etc/caddy
+			rewrite /projects.html
+			header Cache-Control no-store
+			templates {
+				root /srv
+			}
+			file_server
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8081
+	}
+}
