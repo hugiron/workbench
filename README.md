@@ -20,6 +20,7 @@ docker-compose.yml
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/caddy/                 → project picker for VS Code
+AGENTS.md                       → rules for changing this repository
 ```
 
 Projects and service data live in Docker volumes, listed at the end of `docker-compose.yml`.
@@ -74,11 +75,13 @@ check in **Services** in the admin console that the `workbench` machine is appro
 ### 3. Git access
 
 The agents and VS Code share one SSH key, created on the first start. Add it to your
-[GitHub account](https://github.com/settings/keys):
+[GitHub account](https://github.com/settings/keys) or any other Git host:
 
 ```bash
 docker compose exec openchamber cat .ssh/id_ed25519.pub
 ```
+
+The host itself needs no setup: it is trusted automatically on the first connection.
 
 ### 4. First project
 
@@ -134,5 +137,7 @@ To update OpenChamber or Claude Code, change its version in `services/openchambe
 
 ## Good to know
 
+- The first SSH connection to a host trusts its key without comparing fingerprints. If the key changes later, ssh refuses
+  to connect.
 - The project restriction in VS Code applies to its window, it is not a sandbox: the terminal works as usual.
 - The service names and the tailnet name appear in public certificate logs. This does not give anyone access.

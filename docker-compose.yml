@@ -61,6 +61,9 @@ services:
       - --disable-telemetry
       - --disable-update-check
     environment: *git-env
+    configs:
+      - source: ssh-accept-new
+        target: /etc/ssh/ssh_config.d/accept-new.conf
     volumes:
       - vscode:/home/coder
       - ssh:/home/coder/.ssh
@@ -101,6 +104,11 @@ volumes:
   backlog:
 
 configs:
+  # Trust a new Git host on the first connection; the openchamber image has a wrapper for the same purpose
+  ssh-accept-new:
+    content: |
+      StrictHostKeyChecking accept-new
+
   # Tailscale Services: each one gets its own HTTPS name in the tailnet
   tailscale-serve:
     content: |
