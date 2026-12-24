@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "backlog": { "type": "remote", "url": "http://localhost:3009/mcp?computer=agents" }
+    "backlog": { "type": "remote", "url": "http://localhost:3009/mcp?computer=workbench" }
   }
 }

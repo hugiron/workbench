@@ -10,7 +10,7 @@ services:
   tailscale:
     container_name: tailscale
     image: tailscale/tailscale
-    hostname: agents
+    hostname: workbench
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY}
       TS_AUTH_ONCE: "true"

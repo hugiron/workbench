@@ -29,23 +29,23 @@ In the [admin console](https://login.tailscale.com/admin):
 2. **Access controls**: add the tag, access for yourself, and automatic approval of the services:
 
    ```jsonc
-   "tagOwners": { "tag:agents": ["autogroup:admin"] },
+   "tagOwners": { "tag:workbench": ["autogroup:admin"] },
    "grants": [
      // replace you@example.com with your Tailscale login
      { "src": ["you@example.com"], "dst": ["svc:ai", "svc:code", "svc:task"], "ip": ["443"] }
    ],
    "autoApprovers": {
      "services": {
-       "svc:ai": ["tag:agents"],
-       "svc:code": ["tag:agents"],
-       "svc:task": ["tag:agents"]
+       "svc:ai": ["tag:workbench"],
+       "svc:code": ["tag:workbench"],
+       "svc:task": ["tag:workbench"]
      }
    }
    ```
 
    Remove the default "allow all" rule, otherwise the whole tailnet gets access.
 3. **Services → Advertise → Define a Service**: create `ai`, `code` and `task`, each with the endpoint `tcp:443`.
-4. **Settings → Keys → Generate auth key**: one-off, with the `tag:agents` tag.
+4. **Settings → Keys → Generate auth key**: one-off, with the `tag:workbench` tag.
 
 ### 2. Configuration
 
