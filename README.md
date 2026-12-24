@@ -4,7 +4,7 @@ Remote development stack, reachable only from your Tailscale network:
 
 | Address | What it is |
 |---|---|
-| `https://ai.<tailnet>.ts.net` | OpenChamber, a web UI for OpenCode agents |
+| `https://agent.<tailnet>.ts.net` | OpenChamber, a web UI for OpenCode agents |
 | `https://code.<tailnet>.ts.net` | VS Code in the browser (code-server) |
 | `https://memory.<tailnet>.ts.net` | backlog-mcp, the task tracker and memory shared by you and the agents |
 
@@ -37,13 +37,20 @@ In the [admin console](https://login.tailscale.com/admin):
      "tag:workbench": ["autogroup:admin"]
    },
    "grants": [
-     { "src": ["autogroup:owner"], "dst": ["svc:ai", "svc:code", "svc:memory"], "ip": ["443"] }
-   ]
+     { "src": ["autogroup:owner"], "dst": ["svc:agent", "svc:code", "svc:memory"], "ip": ["443"] }
+   ],
+   "autoApprovers": {
+     "services": {
+       "svc:agent": ["tag:workbench"],
+       "svc:code": ["tag:workbench"],
+       "svc:memory": ["tag:workbench"]
+     }
+   }
    ```
 
    This opens the addresses only to the tailnet owner. If your role on the **Users** page is not Owner, put your login in `src`.
    If the policy also has an "allow all" rule (the default), the whole tailnet can open these addresses.
-3. **Services → Advertise → Define a Service**: create `ai`, `code` and `memory`, each with the endpoint `tcp:443`.
+3. **Services → Advertise → Define a Service**: create `agent`, `code` and `memory`, each with the endpoint `tcp:443`.
 4. **Settings → Keys → Generate auth key**: one-off, with the `tag:workbench` tag.
 
 ### 2. Start
@@ -60,12 +67,10 @@ Then start the stack:
 just run
 ```
 
-### 3. Approve the services
+The first visit to each address takes a few seconds while Tailscale issues the certificate. If an address does not open,
+check in **Services** in the admin console that the `workbench` machine is approved for it.
 
-In **Services** in the admin console, open `ai`, `code` and `memory` and click **Approve** next to the `workbench` machine.
-This is needed once. The first visit to each address takes a few seconds while Tailscale issues the certificate.
-
-### 4. Git access
+### 3. Git access
 
 The agents and VS Code share one SSH key, created on the first start. Add it to your
 [GitHub account](https://github.com/settings/keys):
@@ -74,7 +79,7 @@ The agents and VS Code share one SSH key, created on the first start. Add it to 
 docker compose exec openchamber cat .ssh/id_ed25519.pub
 ```
 
-### 5. First project
+### 4. First project
 
 1. Clone a repository from the OpenChamber or VS Code terminal, one folder per project:
 
@@ -87,7 +92,7 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
    The built-in `opencode` provider also offers free models, but they send your code to OpenCode's servers.
 3. **VS Code**: open the address and choose the project. Only whole projects can be opened: a subfolder leads to its project.
 
-### 6. Backlog
+### 5. Backlog
 
 Nothing to install: OpenCode is connected to the backlog and loads its rules from the backlog-mcp repository on every start
 (`instructions` in `config/opencode/opencode.jsonc`). For each new project, ask the agent once:

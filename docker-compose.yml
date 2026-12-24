@@ -32,7 +32,7 @@ services:
     environment:
       <<: *git-env
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
-      OPENCHAMBER_LAN_URL: https://ai.${TAILNET}   # without a UI password, no other domain name is accepted
+      OPENCHAMBER_LAN_URL: https://agent.${TAILNET}   # without a UI password, no other domain name is accepted
     volumes:
       - ./config/opencode:/home/openchamber/.config/opencode
       - openchamber:/home/openchamber/.config
@@ -99,9 +99,9 @@ configs:
     content: |
       {
         "Services": {
-          "svc:ai": {
+          "svc:agent": {
             "TCP": { "443": { "HTTPS": true } },
-            "Web": { "ai.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3000" } } } }
+            "Web": { "agent.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3000" } } } }
           },
           "svc:code": {
             "TCP": { "443": { "HTTPS": true } },
