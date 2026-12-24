@@ -78,7 +78,7 @@ services:
     environment:
       BACKLOG_MCP_PROTOCOL: http
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
-      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://task.${TAILNET}"]'
+      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://memory.${TAILNET}"]'
     volumes:
       - backlog:/data
     restart: unless-stopped
@@ -107,9 +107,9 @@ configs:
             "TCP": { "443": { "HTTPS": true } },
             "Web": { "code.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } } } }
           },
-          "svc:task": {
+          "svc:memory": {
             "TCP": { "443": { "HTTPS": true } },
-            "Web": { "task.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3009" } } } }
+            "Web": { "memory.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3009" } } } }
           }
         }
       }

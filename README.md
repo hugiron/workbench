@@ -6,7 +6,7 @@ Remote development stack, reachable only from your Tailscale network:
 |---|---|
 | `https://ai.<tailnet>.ts.net` | OpenChamber, a web UI for OpenCode agents |
 | `https://code.<tailnet>.ts.net` | VS Code in the browser (code-server) |
-| `https://task.<tailnet>.ts.net` | backlog-mcp, the task tracker and memory shared by you and the agents |
+| `https://memory.<tailnet>.ts.net` | backlog-mcp, the task tracker and memory shared by you and the agents |
 
 There are no passwords: access is controlled by the Tailscale policy (step 1).
 
@@ -37,13 +37,13 @@ In the [admin console](https://login.tailscale.com/admin):
      "tag:workbench": ["autogroup:admin"]
    },
    "grants": [
-     { "src": ["autogroup:owner"], "dst": ["svc:ai", "svc:code", "svc:task"], "ip": ["443"] }
+     { "src": ["autogroup:owner"], "dst": ["svc:ai", "svc:code", "svc:memory"], "ip": ["443"] }
    ]
    ```
 
    This opens the addresses only to the tailnet owner. If your role on the **Users** page is not Owner, put your login in `src`.
    If the policy also has an "allow all" rule (the default), the whole tailnet can open these addresses.
-3. **Services → Advertise → Define a Service**: create `ai`, `code` and `task`, each with the endpoint `tcp:443`.
+3. **Services → Advertise → Define a Service**: create `ai`, `code` and `memory`, each with the endpoint `tcp:443`.
 4. **Settings → Keys → Generate auth key**: one-off, with the `tag:workbench` tag.
 
 ### 2. Start
@@ -62,7 +62,7 @@ just run
 
 ### 3. Approve the services
 
-In **Services** in the admin console, open `ai`, `code` and `task` and click **Approve** next to the `workbench` machine.
+In **Services** in the admin console, open `ai`, `code` and `memory` and click **Approve** next to the `workbench` machine.
 This is needed once. The first visit to each address takes a few seconds while Tailscale issues the certificate.
 
 ### 4. Git access
@@ -94,7 +94,7 @@ Nothing to install: OpenCode is connected to the backlog and loads its rules fro
 
 > Register this project in the backlog: check `whoami`, then create the project with the current directory as its root.
 
-It should appear at `https://task.<tailnet>.ts.net`. From then on the agent searches the backlog before a task,
+It should appear at `https://memory.<tailnet>.ts.net`. From then on the agent searches the backlog before a task,
 files and claims tasks, and saves agreements as notes. For larger work, name a skill in your request:
 
 | Skill | Use it to |
