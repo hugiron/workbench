@@ -14,7 +14,7 @@ There are no passwords: access is controlled by the Tailscale policy (step 1).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run` command
+justfile                        → the `just run` and `just key` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
@@ -77,12 +77,12 @@ check in **Services** in the admin console that the `workbench` machine is appro
 
 ### 3. Git access
 
-The agents and VS Code share one SSH key, created on the first start. Add it to your
-[GitHub account](https://github.com/settings/keys) or any other Git host:
+The agents and VS Code share one SSH key, created on the first start. It gives access to repositories and signs all commits
+and annotated tags. `just run` prints the public key at the end; `just key` prints it again.
 
-```bash
-docker compose exec openchamber cat .ssh/id_ed25519.pub
-```
+Add it to your [GitHub account](https://github.com/settings/keys) twice: as an **Authentication Key** and as a
+**Signing Key**. On another Git host, add it to your account for both purposes too. A deploy key of a single repository is
+not enough: commits signed with it are not shown as verified.
 
 The host itself needs no setup: it is trusted automatically on the first connection.
 
@@ -142,6 +142,7 @@ To update OpenChamber or Claude Code, change its version in `services/openchambe
 
 - The first SSH connection to a host trusts its key without comparing fingerprints. If the key changes later, ssh refuses
   to connect.
+- The agents can use the signing key, so a signature means that the commit was made in this stack, not that you reviewed it.
 - The project restriction in VS Code applies to its window, it is not a sandbox: the terminal works as usual.
 - `/proxy/<port>/` in VS Code opens only the servers started in its own terminal, not those started by an agent in
   OpenChamber: each container has its own `localhost`.
