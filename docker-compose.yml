@@ -8,7 +8,7 @@ x-git-env: &git-env
   GIT_COMMITTER_EMAIL: ${GIT_USER_EMAIL}
 
 services:
-  # The only entry point: all other services share its network and listen on localhost
+  # The only entry point: it forwards requests to the other services by name, no ports are published on the host
   tailscale:
     image: tailscale/tailscale
     hostname: workbench
@@ -31,11 +31,12 @@ services:
 
   openchamber:
     build: ./services/openchamber   # the official image plus Claude Code
-    network_mode: service:tailscale   # port 3000
     environment:
       <<: *git-env
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
       OPENCHAMBER_LAN_URL: https://agent.${TAILNET}   # without a UI password, no other domain name is accepted
+      # Lets it see that the browser uses HTTPS: Tailscale connects from a private address that Docker picks
+      OPENCHAMBER_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       CLAUDE_CONFIG_DIR: /home/openchamber/.local/share/claude-code   # keeps the login in the opencode volume
       DISABLE_AUTOUPDATER: "1"   # the Dockerfile sets the Claude Code version
     volumes:
@@ -48,11 +49,10 @@ services:
 
   vscode:
     image: codercom/code-server:4.151.0
-    network_mode: service:tailscale
     depends_on: [openchamber]   # its image sets the owner of the new ssh and workspaces volumes
     entrypoint:
       - /usr/bin/entrypoint.sh
-      - --bind-addr=127.0.0.1:8081   # reached only through Caddy
+      - --bind-addr=0.0.0.0:8081   # Tailscale reaches it only through Caddy
       - --auth=none
       - --ignore-last-opened
       - --disable-telemetry
@@ -70,7 +70,6 @@ services:
   # Lets VS Code open only whole projects from workspaces/
   caddy:
     image: caddy:2
-    network_mode: service:tailscale   # port 8080
     depends_on: [openchamber]
     volumes:
       - ./services/caddy:/etc/caddy:ro
@@ -79,7 +78,6 @@ services:
 
   backlog:
     image: ghcr.io/mosquito/backlog-mcp
-    network_mode: service:tailscale   # port 3009, agents use localhost:3009/mcp
     environment:
       BACKLOG_MCP_PROTOCOL: http
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
@@ -111,15 +109,15 @@ configs:
         "Services": {
           "svc:agent": {
             "TCP": { "443": { "HTTPS": true } },
-            "Web": { "agent.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3000" } } } }
+            "Web": { "agent.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://openchamber:3000" } } } }
           },
           "svc:code": {
             "TCP": { "443": { "HTTPS": true } },
-            "Web": { "code.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } } } }
+            "Web": { "code.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://caddy:8080" } } } }
           },
           "svc:memory": {
             "TCP": { "443": { "HTTPS": true } },
-            "Web": { "memory.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3009" } } } }
+            "Web": { "memory.${TAILNET}:443": { "Handlers": { "/": { "Proxy": "http://backlog:3009" } } } }
           }
         }
       }

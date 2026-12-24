@@ -4,8 +4,6 @@
 }
 
 http://:8080 {
-	bind 127.0.0.1
-
 	# VS Code opens a folder by loading "/?folder=<path>". Only direct children of workspaces/ are allowed.
 	@window path / /vscode /vscode/
 	handle @window {
@@ -14,7 +12,7 @@ http://:8080 {
 			vars_regexp {query.folder} ^/home/openchamber/workspaces/[^/.][^/]*/?$
 		}
 		handle @project {
-			reverse_proxy 127.0.0.1:8081
+			reverse_proxy vscode:8081
 		}
 
 		# A path inside a project opens the project itself
@@ -39,6 +37,6 @@ http://:8080 {
 	}
 
 	handle {
-		reverse_proxy 127.0.0.1:8081
+		reverse_proxy vscode:8081
 	}
 }

@@ -3,7 +3,7 @@
   // Hides the built-in OpenCode provider and its models
   "policies": [{ "action": "provider.use", "resource": "opencode", "effect": "deny" }],
   "mcp": {
-    "backlog": { "type": "remote", "url": "http://localhost:3009/mcp?computer=workbench" }
+    "backlog": { "type": "remote", "url": "http://backlog:3009/mcp?computer=workbench" }
   },
   // Tells the agents when and how to use the backlog
   "instructions": ["https://raw.githubusercontent.com/mosquito/backlog-mcp/master/src/backlog_mcp/global_rules.md"]

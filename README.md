@@ -25,6 +25,9 @@ AGENTS.md                       → rules for changing this repository
 
 Projects and service data live in Docker volumes, listed at the end of `docker-compose.yml`.
 
+The services share a Docker network and reach each other by service name, for example `http://backlog:3009`. No ports are
+published on the host: from outside, Tailscale is the only way in.
+
 ## Setup
 
 ### 1. Tailscale
@@ -140,4 +143,6 @@ To update OpenChamber or Claude Code, change its version in `services/openchambe
 - The first SSH connection to a host trusts its key without comparing fingerprints. If the key changes later, ssh refuses
   to connect.
 - The project restriction in VS Code applies to its window, it is not a sandbox: the terminal works as usual.
+- `/proxy/<port>/` in VS Code opens only the servers started in its own terminal, not those started by an agent in
+  OpenChamber: each container has its own `localhost`.
 - The service names and the tailnet name appear in public certificate logs. This does not give anyone access.
