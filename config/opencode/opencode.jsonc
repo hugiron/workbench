@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // модели OpenCode получает от LiteLLM, список — в config/litellm/config.yaml
+  // OpenCode gets its models from LiteLLM; they are listed in config/litellm/config.yaml
   "providers": {
     "litellm": {
       "settings": { "baseURL": "http://litellm:4000", "apiKey": "{env:LITELLM_API_KEY}" }

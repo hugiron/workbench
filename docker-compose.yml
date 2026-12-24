@@ -12,13 +12,13 @@ services:
 
   openchamber:
     image: ghcr.io/openchamber/openchamber
-    network_mode: service:tailscale   # доступен только из tailnet: http://agents:3000
+    network_mode: service:tailscale   # reachable only from the tailnet: http://agents:3000
     depends_on:
       litellm:
-        condition: service_healthy   # иначе список моделей может быть пустым до следующего обновления
+        condition: service_healthy   # otherwise the model list may stay empty until the next refresh
     environment:
       LITELLM_API_KEY: ${LITELLM_MASTER_KEY}
-      OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" здесь — только tailnet
+      OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
     volumes:
       - ./config/opencode:/home/openchamber/.config/opencode
       - ./state/openchamber:/home/openchamber/.config/openchamber
@@ -28,10 +28,10 @@ services:
 
   backlog:
     image: ghcr.io/mosquito/backlog-mcp
-    network_mode: service:tailscale   # UI из tailnet: http://agents:3009, агенты: localhost:3009/mcp
+    network_mode: service:tailscale   # UI from the tailnet: http://agents:3009, agents: localhost:3009/mcp
     environment:
       BACKLOG_MCP_PROTOCOL: http
-      BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # без авторизации все запросы — этот пользователь
+      BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
     volumes:
       - ./state/backlog:/data
     restart: unless-stopped
@@ -56,7 +56,7 @@ services:
     image: zepai/knowledge-graph-mcp:standalone
     depends_on:
       neo4j:
-        condition: service_healthy   # Neo4j стартует ~20-30 с
+        condition: service_healthy   # Neo4j takes about 20-30 s to start
     environment:
       CONFIG_PATH: /app/mcp/config/config-docker-neo4j.yaml
       NEO4J_PASSWORD: ${NEO4J_PASSWORD}
