@@ -16,7 +16,7 @@ docker-compose.yml
 config/opencode/   → OpenCode config: opencode.jsonc, AGENTS.md, skills/, agents/, commands/
 config/caddy/      → project picker for VS Code
 workspaces/        → projects, one folder each (not in git)
-state/             → service data (not in git)
+.state/             → service data (not in git)
 ```
 
 ## Setup
@@ -55,15 +55,14 @@ Docker with Compose 2.23.1+ is required. On the machine that will run the stack:
 cp .env.example .env
 ```
 
-Fill in every variable in `.env`; the comments there explain them. Create a separate Nebius key for this stack:
-the agents can read it.
+Fill in every variable in `.env`; the comments there explain them.
 
 **Linux only**: create the data directories with the right owners.
 
 ```bash
-mkdir -p state/openchamber state/opencode state/code-server state/ssh state/backlog workspaces
-sudo chown -R 1000:1000 state/openchamber state/opencode state/code-server state/ssh workspaces
-sudo chown -R 65532:65532 state/backlog
+mkdir -p .state/openchamber .state/opencode .state/code-server .state/ssh .state/backlog workspaces
+sudo chown -R 1000:1000 .state/openchamber .state/opencode .state/code-server .state/ssh workspaces
+sudo chown -R 65532:65532 .state/backlog
 ```
 
 ### 3. Start
@@ -91,7 +90,9 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
    cd /home/openchamber/workspaces && git clone git@github.com:<owner>/<project>.git
    ```
 
-2. **OpenChamber**: add `/home/openchamber/workspaces/<project>` as a project, pick a `nebius` model and send a message.
+2. **OpenChamber**: connect an LLM provider in **Settings → Providers**, add `/home/openchamber/workspaces/<project>`
+   as a project, pick a model and send a message. Use a separate API key for this stack: it is saved in `.state/opencode/`,
+   where the agents can read it.
    The built-in `opencode` provider also offers free models, but they send your code to OpenCode's servers.
 3. **VS Code**: open the address and choose the project. Only whole projects can be opened: a subfolder leads to its project.
 
@@ -127,7 +128,7 @@ After any change in this repository or in `.env` (skills, agents, providers, con
 docker compose up -d --force-recreate
 ```
 
-Running agent sessions and terminals are interrupted; the data stays in `state/`.
+Running agent sessions and terminals are interrupted; the data stays in `.state/`.
 
 ## Good to know
 

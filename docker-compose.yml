@@ -19,7 +19,7 @@ services:
       - source: tailscale-serve
         target: /config/serve.json
     volumes:
-      - ./state/tailscale:/var/lib/tailscale
+      - ./.state/tailscale:/var/lib/tailscale
     restart: unless-stopped
 
   openchamber:
@@ -27,13 +27,13 @@ services:
     network_mode: service:tailscale   # port 3000
     environment:
       <<: *git-env
-      NEBIUS_API_KEY: ${NEBIUS_API_KEY}
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
+      OPENCHAMBER_LAN_URL: https://ai.${TAILNET}   # without a UI password, no other domain name is accepted
     volumes:
       - ./config/opencode:/home/openchamber/.config/opencode
-      - ./state/openchamber:/home/openchamber/.config/openchamber
-      - ./state/opencode:/home/openchamber/.local/share/opencode
-      - ./state/ssh:/home/openchamber/.ssh
+      - ./.state/openchamber:/home/openchamber/.config/openchamber
+      - ./.state/opencode:/home/openchamber/.local/share/opencode
+      - ./.state/ssh:/home/openchamber/.ssh
       - ./workspaces:/home/openchamber/workspaces
     restart: unless-stopped
 
@@ -50,8 +50,8 @@ services:
       - --disable-update-check
     environment: *git-env
     volumes:
-      - ./state/code-server:/home/coder/code-server
-      - ./state/ssh:/home/coder/.ssh
+      - ./.state/code-server:/home/coder/code-server
+      - ./.state/ssh:/home/coder/.ssh
       - ./workspaces:/home/openchamber/workspaces   # same path as in openchamber
     restart: unless-stopped
 
@@ -72,7 +72,7 @@ services:
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
       BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://task.${TAILNET}"]'
     volumes:
-      - ./state/backlog:/data
+      - ./.state/backlog:/data
     restart: unless-stopped
 
 configs:
