@@ -14,11 +14,12 @@ There are no passwords: access is controlled by the Tailscale policy (step 1).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile           → the `just run` command
+justfile                        → the `just run` command
 docker-compose.yml
-.env.example       → copy to .env (secrets, not in git)
-config/opencode/   → OpenCode config: opencode.jsonc, skills/, agents/, commands/
-config/caddy/      → project picker for VS Code
+.env.example                    → copy to .env (secrets, not in git)
+services/openchamber/Dockerfile → OpenChamber image with Claude Code
+services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
+services/caddy/                 → project picker for VS Code
 ```
 
 Projects and service data live in Docker volumes, listed at the end of `docker-compose.yml`.
@@ -90,12 +91,18 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
 2. **OpenChamber**: connect an LLM provider in **Settings → Providers**, add `/home/openchamber/workspaces/<project>`
    as a project, pick a model and send a message. Use a separate API key for this stack: the agents can read it.
    The built-in `opencode` provider also offers free models, but they send your code to OpenCode's servers.
+
+   To use a Claude subscription instead of an API key, open the project, connect **Claude Agent** in
+   **Settings → Providers** and press the sign-in button next to the account: it runs `claude auth login` in the
+   OpenChamber terminal, where you finish signing in. If there is no button, run the command there yourself.
+   The login is kept in a volume, and the agents can read it too.
+
 3. **VS Code**: open the address and choose the project. Only whole projects can be opened: a subfolder leads to its project.
 
 ### 5. Backlog
 
 Nothing to install: OpenCode is connected to the backlog and loads its rules from the backlog-mcp repository on every start
-(`instructions` in `config/opencode/opencode.jsonc`). For each new project, ask the agent once:
+(`instructions` in `services/openchamber/opencode/opencode.jsonc`). For each new project, ask the agent once:
 
 > Register this project in the backlog: check `whoami`, then create the project with the current directory as its root.
 
@@ -108,7 +115,7 @@ files and claims tasks, and saves agreements as notes. For larger work, name a s
 | `backlog:autopilot` | carry out an epic without supervision |
 | `backlog:triage` | clean up the board: statuses, priorities, duplicates |
 
-To add your own rules for all projects, create `config/opencode/AGENTS.md`.
+To add your own rules for all projects, create `services/openchamber/opencode/AGENTS.md`.
 
 ## Day-to-day
 
@@ -120,7 +127,9 @@ just run
 
 Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
 
-**`docker compose down -v` deletes the volumes**, including the projects, tasks and the SSH key. Without `-v` they are kept.
+To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`.
+
+**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
 ## Good to know
 

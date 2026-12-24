@@ -27,14 +27,16 @@ services:
 
   openchamber:
     container_name: openchamber
-    image: ghcr.io/openchamber/openchamber
+    build: ./services/openchamber   # the official image plus Claude Code
     network_mode: service:tailscale   # port 3000
     environment:
       <<: *git-env
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
       OPENCHAMBER_LAN_URL: https://agent.${TAILNET}   # without a UI password, no other domain name is accepted
+      CLAUDE_CONFIG_DIR: /home/openchamber/.local/share/claude-code   # keeps the login in the opencode volume
+      DISABLE_AUTOUPDATER: "1"   # the Dockerfile sets the Claude Code version
     volumes:
-      - ./config/opencode:/home/openchamber/.config/opencode
+      - ./services/openchamber/opencode:/home/openchamber/.config/opencode
       - openchamber:/home/openchamber/.config
       - opencode:/home/openchamber/.local
       - ssh:/home/openchamber/.ssh
@@ -67,7 +69,7 @@ services:
     network_mode: service:tailscale   # port 8080
     depends_on: [openchamber]
     volumes:
-      - ./config/caddy:/etc/caddy:ro
+      - ./services/caddy:/etc/caddy:ro
       - workspaces:/srv/workspaces:ro
     restart: unless-stopped
 
