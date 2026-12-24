@@ -90,7 +90,8 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
 
 2. **OpenChamber**: connect an LLM provider in **Settings → Providers**, add `/home/openchamber/workspaces/<project>`
    as a project, pick a model and send a message. Use a separate API key for this stack: the agents can read it.
-   The built-in `opencode` provider also offers free models, but they send your code to OpenCode's servers.
+   The built-in `opencode` provider is turned off in `opencode.jsonc` (`policies`): its free models send your code to
+   OpenCode's servers.
 
    To use a Claude subscription instead of an API key, open the project, connect **Claude Agent** in
    **Settings → Providers** and press the sign-in button next to the account: it runs `claude auth login` in the
