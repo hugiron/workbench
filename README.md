@@ -17,7 +17,7 @@ and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 justfile           → the `just run` command
 docker-compose.yml
 .env.example       → copy to .env (secrets, not in git)
-config/opencode/   → OpenCode config: opencode.jsonc, AGENTS.md, skills/, agents/, commands/
+config/opencode/   → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 config/caddy/      → project picker for VS Code
 ```
 
@@ -37,11 +37,11 @@ In the [admin console](https://login.tailscale.com/admin):
      "tag:workbench": ["autogroup:admin"]
    },
    "grants": [
-     // your Tailscale login instead of you@example.com
-     { "src": ["you@example.com"], "dst": ["svc:ai", "svc:code", "svc:task"], "ip": ["443"] }
+     { "src": ["autogroup:owner"], "dst": ["svc:ai", "svc:code", "svc:task"], "ip": ["443"] }
    ]
    ```
 
+   This opens the addresses only to the tailnet owner. If your role on the **Users** page is not Owner, put your login in `src`.
    If the policy also has an "allow all" rule (the default), the whole tailnet can open these addresses.
 3. **Services → Advertise → Define a Service**: create `ai`, `code` and `task`, each with the endpoint `tcp:443`.
 4. **Settings → Keys → Generate auth key**: one-off, with the `tag:workbench` tag.
@@ -89,8 +89,8 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
 
 ### 6. Backlog
 
-The agents already know when and what to write to the backlog: OpenCode loads the rules from `config/opencode/AGENTS.md`
-in every project. For each new project, ask the agent once:
+Nothing to install: OpenCode is connected to the backlog and loads its rules from the backlog-mcp repository on every start
+(`instructions` in `config/opencode/opencode.jsonc`). For each new project, ask the agent once:
 
 > Register this project in the backlog: check `whoami`, then create the project with the current directory as its root.
 
@@ -103,13 +103,7 @@ files and claims tasks, and saves agreements as notes. For larger work, name a s
 | `backlog:autopilot` | carry out an epic without supervision |
 | `backlog:triage` | clean up the board: statuses, priorities, duplicates |
 
-The rules are a copy of the ones shipped with backlog-mcp. After updating its image, refresh them:
-
-```bash
-docker compose exec -T backlog sh -c 'cat /app/.venv/lib/python*/site-packages/backlog_mcp/global_rules.md' > config/opencode/AGENTS.md
-```
-
-This overwrites the file, so keep your own rules in a separate file and list it in `instructions` in `opencode.jsonc`.
+To add your own rules for all projects, create `config/opencode/AGENTS.md`.
 
 ## Day-to-day
 
