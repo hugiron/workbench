@@ -1,3 +1,5 @@
+name: workbench   # also the prefix of the volume names
+
 # Commit author for both the agents and the VS Code terminal
 x-git-env: &git-env
   GIT_AUTHOR_NAME: ${GIT_USER_NAME}
@@ -20,7 +22,7 @@ services:
       - source: tailscale-serve
         target: /config/serve.json
     volumes:
-      - ./.state/tailscale:/var/lib/tailscale
+      - tailscale:/var/lib/tailscale
     restart: unless-stopped
 
   openchamber:
@@ -33,29 +35,29 @@ services:
       OPENCHAMBER_LAN_URL: https://ai.${TAILNET}   # without a UI password, no other domain name is accepted
     volumes:
       - ./config/opencode:/home/openchamber/.config/opencode
-      - ./.state/openchamber:/home/openchamber/.config/openchamber
-      - ./.state/opencode:/home/openchamber/.local/share/opencode
-      - ./.state/ssh:/home/openchamber/.ssh
-      - ./workspaces:/home/openchamber/workspaces
+      - openchamber:/home/openchamber/.config
+      - opencode:/home/openchamber/.local
+      - ssh:/home/openchamber/.ssh
+      - workspaces:/home/openchamber/workspaces
     restart: unless-stopped
 
   vscode:
     container_name: vscode
     image: codercom/code-server:4.151.0
     network_mode: service:tailscale
+    depends_on: [openchamber]   # its image sets the owner of the new ssh and workspaces volumes
     entrypoint:
       - /usr/bin/entrypoint.sh
       - --bind-addr=127.0.0.1:8081   # reached only through Caddy
       - --auth=none
-      - --user-data-dir=/home/coder/vscode
       - --ignore-last-opened
       - --disable-telemetry
       - --disable-update-check
     environment: *git-env
     volumes:
-      - ./.state/vscode:/home/coder/vscode
-      - ./.state/ssh:/home/coder/.ssh
-      - ./workspaces:/home/openchamber/workspaces   # same path as in openchamber
+      - vscode:/home/coder
+      - ssh:/home/coder/.ssh
+      - workspaces:/home/openchamber/workspaces   # same path as in openchamber
     restart: unless-stopped
 
   # Lets VS Code open only whole projects from workspaces/
@@ -63,9 +65,10 @@ services:
     container_name: caddy
     image: caddy:2
     network_mode: service:tailscale   # port 8080
+    depends_on: [openchamber]
     volumes:
       - ./config/caddy:/etc/caddy:ro
-      - ./workspaces:/srv/workspaces:ro
+      - workspaces:/srv/workspaces:ro
     restart: unless-stopped
 
   backlog:
@@ -77,8 +80,18 @@ services:
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
       BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://task.${TAILNET}"]'
     volumes:
-      - ./.state/backlog:/data
+      - backlog:/data
     restart: unless-stopped
+
+# All data lives here; `docker compose down -v` deletes it
+volumes:
+  tailscale:
+  openchamber:
+  opencode:
+  ssh:
+  workspaces:
+  vscode:
+  backlog:
 
 configs:
   # Tailscale Services: each one gets its own HTTPS name in the tailnet

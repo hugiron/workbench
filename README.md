@@ -16,12 +16,12 @@ and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 ```
 justfile           → the `just run` command
 docker-compose.yml
-.env.example       → template for .env (secrets, not in git)
+.env.example       → copy to .env (secrets, not in git)
 config/opencode/   → OpenCode config: opencode.jsonc, AGENTS.md, skills/, agents/, commands/
 config/caddy/      → project picker for VS Code
-workspaces/        → projects, one folder each (not in git)
-.state/            → service data (not in git)
 ```
+
+Projects and service data live in Docker volumes, listed at the end of `docker-compose.yml`.
 
 ## Setup
 
@@ -48,13 +48,17 @@ In the [admin console](https://login.tailscale.com/admin):
 
 ### 2. Start
 
-On the machine that will run the stack:
+On the machine that will run the stack, create `.env` and fill in every variable; the comments there explain them:
+
+```bash
+cp .env.example .env
+```
+
+Then start the stack:
 
 ```bash
 just run
 ```
-
-The first run creates `.env` and stops: fill it in as its comments explain, then run the command again.
 
 ### 3. Approve the services
 
@@ -72,15 +76,14 @@ docker compose exec openchamber cat .ssh/id_ed25519.pub
 
 ### 5. First project
 
-1. Clone a repository into `workspaces/`, for example from the OpenChamber or VS Code terminal:
+1. Clone a repository from the OpenChamber or VS Code terminal, one folder per project:
 
    ```bash
    cd /home/openchamber/workspaces && git clone git@github.com:<owner>/<project>.git
    ```
 
 2. **OpenChamber**: connect an LLM provider in **Settings → Providers**, add `/home/openchamber/workspaces/<project>`
-   as a project, pick a model and send a message. Use a separate API key for this stack: it is saved in `.state/opencode/`,
-   where the agents can read it.
+   as a project, pick a model and send a message. Use a separate API key for this stack: the agents can read it.
    The built-in `opencode` provider also offers free models, but they send your code to OpenCode's servers.
 3. **VS Code**: open the address and choose the project. Only whole projects can be opened: a subfolder leads to its project.
 
@@ -116,7 +119,9 @@ To start the stack or apply any change in this repository or in `.env` (skills, 
 just run
 ```
 
-Running agent sessions and terminals are interrupted; the data stays in `.state/`.
+Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
+
+**`docker compose down -v` deletes the volumes**, including the projects, tasks and the SSH key. Without `-v` they are kept.
 
 ## Good to know
 
