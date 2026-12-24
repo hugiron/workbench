@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // модели OpenCode получает от LiteLLM, список — в config/litellm/config.yaml
+  "providers": {
+    "litellm": {
+      "settings": { "baseURL": "http://litellm:4000", "apiKey": "{env:LITELLM_API_KEY}" }
+    }
+  },
+  "mcp": {
+    "graphiti": { "type": "remote", "url": "http://graphiti:8000/mcp/" },
+    "backlog": { "type": "remote", "url": "http://localhost:3009/mcp?computer=agents" }
+  }
+}

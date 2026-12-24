@@ -1,0 +1,39 @@
+# Models available to OpenCode and Graphiti. model_name matches the Nebius model ID.
+# After editing: docker compose restart litellm
+model_list:
+  # agents
+  - model_name: zai-org/GLM-5.4
+    litellm_params:
+      model: nebius/zai-org/GLM-5.4
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+  - model_name: moonshotai/Kimi-K3.1-Pro
+    litellm_params:
+      model: nebius/moonshotai/Kimi-K3.1-Pro
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+  - model_name: deepseek-ai/DeepSeek-V4.1-Flash-1017
+    litellm_params:
+      model: nebius/deepseek-ai/DeepSeek-V4.1-Flash-1017
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+  - model_name: zai-org/GLM-5.3-Flash
+    litellm_params:
+      model: nebius/zai-org/GLM-5.3-Flash
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+
+  # Graphiti: fact extraction and embeddings
+  - model_name: Qwen/Qwen3-30B-A3B-Instruct-2507
+    litellm_params:
+      model: nebius/Qwen/Qwen3-30B-A3B-Instruct-2507
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+  - model_name: Qwen/Qwen3-Embedding-8B
+    litellm_params:
+      model: nebius/Qwen/Qwen3-Embedding-8B
+      api_base: https://api.tokenfactory.nebius.com/v1
+      api_key: os.environ/NEBIUS_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

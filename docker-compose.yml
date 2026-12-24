@@ -1,0 +1,80 @@
+services:
+  tailscale:
+    image: tailscale/tailscale
+    hostname: agents
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+    volumes:
+      - ./state/tailscale:/var/lib/tailscale
+    restart: unless-stopped
+
+  openchamber:
+    image: ghcr.io/openchamber/openchamber
+    network_mode: service:tailscale   # доступен только из tailnet: http://agents:3000
+    depends_on:
+      litellm:
+        condition: service_healthy   # иначе список моделей может быть пустым до следующего обновления
+    environment:
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY}
+      OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" здесь — только tailnet
+    volumes:
+      - ./config/opencode:/home/openchamber/.config/opencode
+      - ./state/openchamber:/home/openchamber/.config/openchamber
+      - ./state/opencode:/home/openchamber/.local/share/opencode
+      - ./workspaces:/home/openchamber/workspaces
+    restart: unless-stopped
+
+  backlog:
+    image: ghcr.io/mosquito/backlog-mcp
+    network_mode: service:tailscale   # UI из tailnet: http://agents:3009, агенты: localhost:3009/mcp
+    environment:
+      BACKLOG_MCP_PROTOCOL: http
+      BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # без авторизации все запросы — этот пользователь
+    volumes:
+      - ./state/backlog:/data
+    restart: unless-stopped
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.115.0
+    command: ["--config", "/app/config.yaml"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      NEBIUS_API_KEY: ${NEBIUS_API_KEY}
+    volumes:
+      - ./config/litellm/config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  graphiti:
+    image: zepai/knowledge-graph-mcp:standalone
+    depends_on:
+      neo4j:
+        condition: service_healthy   # Neo4j стартует ~20-30 с
+    environment:
+      CONFIG_PATH: /app/mcp/config/config-docker-neo4j.yaml
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD}
+      OPENAI_API_URL: http://litellm:4000/v1
+      OPENAI_API_KEY: ${LITELLM_MASTER_KEY}
+      MODEL_NAME: ${GRAPHITI_LLM_MODEL}
+      EMBEDDER_MODEL: ${GRAPHITI_EMBEDDING_MODEL}
+      EMBEDDER__DIMENSIONS: ${GRAPHITI_EMBEDDING_DIMENSIONS}
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:5
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+    volumes:
+      - ./state/neo4j:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:7474"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
