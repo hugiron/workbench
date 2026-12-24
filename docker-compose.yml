@@ -39,21 +39,21 @@ services:
       - ./workspaces:/home/openchamber/workspaces
     restart: unless-stopped
 
-  code-server:
-    container_name: code-server
+  vscode:
+    container_name: vscode
     image: codercom/code-server:4.151.0
     network_mode: service:tailscale
     entrypoint:
       - /usr/bin/entrypoint.sh
       - --bind-addr=127.0.0.1:8081   # reached only through Caddy
       - --auth=none
-      - --user-data-dir=/home/coder/code-server
+      - --user-data-dir=/home/coder/vscode
       - --ignore-last-opened
       - --disable-telemetry
       - --disable-update-check
     environment: *git-env
     volumes:
-      - ./.state/code-server:/home/coder/code-server
+      - ./.state/vscode:/home/coder/vscode
       - ./.state/ssh:/home/coder/.ssh
       - ./workspaces:/home/openchamber/workspaces   # same path as in openchamber
     restart: unless-stopped
