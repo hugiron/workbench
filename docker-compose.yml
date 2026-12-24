@@ -23,6 +23,11 @@ services:
         target: /config/serve.json
     volumes:
       - tailscale:/var/lib/tailscale
+    # Workaround: after a restart the container may not advertise its services, and the addresses stop opening.
+    # Remove once https://github.com/tailscale/tailscale/pull/22338 is released.
+    healthcheck:
+      test: tailscale status >/dev/null && for s in agent code memory; do tailscale serve advertise svc:$$s || exit 1; done
+      interval: 15s
     restart: unless-stopped
 
   openchamber:
