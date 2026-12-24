@@ -10,7 +10,6 @@ x-git-env: &git-env
 services:
   # The only entry point: all other services share its network and listen on localhost
   tailscale:
-    container_name: tailscale
     image: tailscale/tailscale
     hostname: workbench
     environment:
@@ -31,7 +30,6 @@ services:
     restart: unless-stopped
 
   openchamber:
-    container_name: openchamber
     build: ./services/openchamber   # the official image plus Claude Code
     network_mode: service:tailscale   # port 3000
     environment:
@@ -49,7 +47,6 @@ services:
     restart: unless-stopped
 
   vscode:
-    container_name: vscode
     image: codercom/code-server:4.151.0
     network_mode: service:tailscale
     depends_on: [openchamber]   # its image sets the owner of the new ssh and workspaces volumes
@@ -72,7 +69,6 @@ services:
 
   # Lets VS Code open only whole projects from workspaces/
   caddy:
-    container_name: caddy
     image: caddy:2
     network_mode: service:tailscale   # port 8080
     depends_on: [openchamber]
@@ -82,7 +78,6 @@ services:
     restart: unless-stopped
 
   backlog:
-    container_name: backlog
     image: ghcr.io/mosquito/backlog-mcp
     network_mode: service:tailscale   # port 3009, agents use localhost:3009/mcp
     environment:
