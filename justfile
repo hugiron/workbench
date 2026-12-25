@@ -1,10 +1,10 @@
 # (Re)start the whole stack, apply config changes, remove containers of deleted services and print the SSH key
-run: && key
+run: && key _tunnel
     docker compose up -d --build --force-recreate --remove-orphans
 
-# Create the Cloudflare tunnel and its DNS records (once, see "Access without Tailscale" in README.md)
-tunnel:
-    docker compose run --rm --build cloudflared setup
+# Create the optional Cloudflare tunnel; does nothing if it is turned off or already created
+_tunnel:
+    @docker compose --progress quiet run --rm cloudflared setup
 
 # Print the public SSH key of the stack; on the first start it takes a moment to appear
 key:

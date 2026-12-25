@@ -22,10 +22,11 @@ services:
       interval: 15s
     restart: unless-stopped
 
-  # The optional second entry point, for browsers without Tailscale; runs only if PUBLIC_DOMAIN is set
+  # The optional second entry point, for browsers without Tailscale; runs only if all its variables are set in .env
   cloudflared:
     build: ./services/cloudflared
-    scale: 0${PUBLIC_DOMAIN:+1}   # 01 or 0; with 0 `just run` also removes the running container
+    # 01 if all three are set, otherwise 0: then there is no container, and `just run` removes an existing one
+    scale: 0${PUBLIC_DOMAIN:+${CF_ACCESS_TEAM:+${CF_ACCESS_AUD:+1}}}
     environment:
       HOME: /data
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-}

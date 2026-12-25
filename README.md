@@ -15,7 +15,7 @@ browser through Cloudflare, after a login there (step 5).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run`, `just key` and `just tunnel` commands
+justfile                        → the `just run` and `just key` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
@@ -126,23 +126,22 @@ enough. Use the domain itself, not a subdomain: the free certificate does not co
 
 4. Fill in the last three variables in `.env`. The team name is in **Zero Trust → Settings**, the AUD tag is in **Additional
    settings** of the application.
-5. Create the tunnel. The command prints a link: open it and choose the same domain.
-
-   ```bash
-   just tunnel
-   ```
-
-   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run it again.
-6. Apply the settings:
+5. Start the tunnel together with the rest of the stack:
 
    ```bash
    just run
    ```
 
+   The first time it prints a link at the end: open it, sign in to Cloudflare and choose the same domain. The tunnel and its DNS
+   records are then created automatically, and the next runs do not ask again.
+
+   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run it again.
+   Do not use one domain for two stacks: they would share the tunnel, and requests would reach either of them.
+
 **Check:** open `https://agent.<your domain>` in a private window. Cloudflare must ask you to log in, and OpenChamber opens after that.
 If it does not, see `docker compose logs cloudflared`.
 
-To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`. If a device is lost,
+To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`: the tunnel container is removed. If a device is lost,
 [revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
 
 ## Day-to-day
