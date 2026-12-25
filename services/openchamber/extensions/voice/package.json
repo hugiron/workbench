@@ -14,10 +14,10 @@
     "apiVersion": 1,
     "engines": { "openchamber": ">=2.12.0" },
     "id": "workbench-voice",
-    "name": "Голос",
+    "name": "Voice",
     "icon": "mic",
     "contributes": {
-      "page": { "entry": "page/index.html", "title": "Голос", "mobile": true },
+      "page": { "entry": "page/index.html", "title": "Voice", "mobile": true },
       "capabilities": ["prompt", "model", "microphone"],
       "service": { "entry": "service/main.js", "runtime": "host" },
       "sessionEvents": {

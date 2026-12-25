@@ -3,6 +3,9 @@ import { RATE, loudness, toPcm16 } from './audio.js'
 import * as speech from './speech.js'
 
 const RECORD_MAX_MS = 5 * 60_000
+const RECOGNIZING = 'Recognizing…'
+const SENDING = 'Sending…'
+const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
 const host = connectHost()
 const byId = (id) => document.getElementById(id)
@@ -20,16 +23,16 @@ let last = null         // { reply, spoken } of the last answer
 let run = 0             // a new action makes older asynchronous work stop
 
 const MESSAGES = {
-  SESSION_BUSY: 'Агент ещё работает.',
-  NO_SESSION: 'Сначала открой чат, потом вернись на эту страницу.',
-  NO_MODEL: 'В настройках не выбрана Small Model.',
-  DENIED: 'Нет доступа к микрофону.',
-  NOT_FOUND: 'Микрофон не найден.',
-  NOT_GRANTED: 'Расширению не выданы разрешения.',
-  NO_SERVICE: 'Расширению не выданы разрешения.',
-  UNSUPPORTED: 'Этот браузер или версия OpenChamber не поддерживает запись.',
+  SESSION_BUSY: 'The agent is still working.',
+  NO_SESSION: 'Open a chat first, then come back to this page.',
+  NO_MODEL: 'No Small Model is selected in the settings.',
+  DENIED: 'No access to the microphone.',
+  NOT_FOUND: 'No microphone found.',
+  NOT_GRANTED: 'The extension has not been given its permissions.',
+  NO_SERVICE: 'The extension has not been given its permissions.',
+  UNSUPPORTED: 'This browser or OpenChamber version does not support recording.',
 }
-const explain = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Что-то пошло не так.'
+const explain = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Something went wrong.'
 
 // ---- screen
 
@@ -46,22 +49,22 @@ function render() {
   const working = state === 'idle' && !queued && session?.busy
   document.documentElement.dataset.state = waiting && !session?.busy ? 'queued' : working || (waiting && session?.busy) ? 'working' : state
   byId('label').textContent = {
-    idle: !session ? 'Открой чат'
-      : waiting ? (session.busy ? 'Агент работает, фраза ждёт' : 'Отправить сказанное')
-      : working ? 'Агент работает' : 'Нажми и говори',
-    opening: 'Включаю микрофон…',
-    recording: 'Слушаю. Нажми, чтобы отправить',
+    idle: !session ? 'Open a chat'
+      : waiting ? (session.busy ? 'Agent is working, phrase is waiting' : 'Send the phrase')
+      : working ? 'Agent is working' : 'Tap and speak',
+    opening: 'Starting the microphone…',
+    recording: 'Listening. Tap to send',
     busy: label,
-    speaking: 'Говорю. Нажми, чтобы ответить',
-    blocked: 'Нажми, чтобы послушать',
+    speaking: 'Speaking. Tap to reply',
+    blocked: 'Tap to listen',
   }[state]
   byId('level').style.transform = 'scaleY(0)'
 
   const buttons = []
-  if (state === 'recording') buttons.push(['Отмена', cancelRecording])
-  else if (state === 'speaking' || state === 'blocked') buttons.push(['Хватит', stopEverything])
-  else if (waiting) buttons.push(['Удалить фразу', () => { queued = null; show(''); render() }])
-  else if (state === 'idle' && last) buttons.push(['Повторить', repeat], ['Подробнее', details])
+  if (state === 'recording') buttons.push(['Cancel', cancelRecording])
+  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', stopEverything])
+  else if (waiting) buttons.push(['Delete the phrase', () => { queued = null; show(''); render() }])
+  else if (state === 'idle' && last) buttons.push(['Repeat', repeat], ['More details', details])
   byId('more').replaceChildren(...buttons.map(([text, action]) => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -85,7 +88,7 @@ async function service(path, { bytes, responseType, method = 'POST', query } = {
   if (answer.status !== 200) {
     let message
     try { message = JSON.parse(text()).error } catch { /* not JSON */ }
-    throw new Error(message ?? 'Сервис голоса не ответил.')
+    throw new Error(message ?? 'The voice service did not answer.')
   }
   return responseType === 'bytes' ? answer.bytes : JSON.parse(text())
 }
@@ -110,11 +113,11 @@ function stopEverything() {
   set('idle')
 }
 
-async function say(text) {
+async function say(text, note) {
   const mine = ++run
   stopPlaying()
-  show(text)
-  set('busy', 'Готовлю голос…')
+  show(note ? `${note}\n${text}` : text)
+  set('busy', 'Preparing the voice…')
   try {
     const wav = await service('/speak', { bytes: new TextEncoder().encode(text), responseType: 'bytes' })
     if (mine !== run) return
@@ -154,42 +157,63 @@ async function announce() {
   try {
     const turn = await service('/turn', { method: 'GET', query: { session: session.id } })
     if (mine !== run || !turn?.content) return
-    if (turn.content.type !== 'turn-finished') return say(speech.describeEvent(turn.content))
+    const { language } = await service('/voice', { method: 'GET' })
+    if (mine !== run) return
+    if (turn.content.type !== 'turn-finished') {
+      const notice = speech.describeEvent(turn.content)
+      show(notice)
+      set('busy', 'Preparing the voice…')
+      const text = await ask(speech.noticeSystem(speech.languageName(language)), notice)
+      return void (mine === run && await say(text ?? notice))
+    }
     const { reply } = turn.content
     if (!reply.trim()) return
     let spoken = speech.cleanForSpeech(reply)
-    if (speech.needsSummary(reply)) {
-      set('busy', 'Готовлю выжимку…')
-      spoken = await summarize(speech.SUMMARY_SYSTEM, speech.summaryPrompt(reply)) ?? speech.fallbackSpeech(reply)
+    let note
+    if (speech.needsSummary(reply, language)) {
+      set('busy', 'Preparing a summary…')
+      const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
+      spoken = summary ?? speech.fallbackSpeech(reply)
+      if (!summary) note = NO_SUMMARY
       if (mine !== run) return
     }
     last = { reply, spoken }
-    await say(spoken)
+    await say(spoken, note)
   } catch (error) {
     if (mine === run) fail(error)
   }
 }
 
-async function summarize(system, prompt) {
+async function ask(system, prompt) {
   try {
     const { text } = await host.generate({ system, prompt, maxOutputTokens: 1500 })
     return speech.cleanForSpeech(text) || null
   } catch (error) {
-    console.error('summary:', error)
+    console.error('small model:', error)
     return null
   }
 }
 
-const repeat = () => last ? say(last.spoken) : say('Пока нечего повторять.')
+function nothingYet() {
+  show('There is no answer to repeat yet.')
+  set('idle')
+}
+
+const repeat = () => last ? say(last.spoken) : nothingYet()
 
 async function details() {
-  if (!last) return say('Пока нечего рассказывать.')
+  if (!last) return nothingYet()
   const { reply, spoken } = last
   const mine = ++run
   stopPlaying()
-  set('busy', 'Готовлю подробности…')
-  const text = await summarize(speech.DETAILS_SYSTEM, speech.detailsPrompt(reply, spoken))
-  if (mine === run) await say(text ?? speech.fallbackSpeech(reply))
+  set('busy', 'Preparing the details…')
+  try {
+    const { language } = await service('/voice', { method: 'GET' })
+    const text = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, spoken))
+    if (mine === run) await say(text ?? speech.fallbackSpeech(reply), text ? undefined : NO_SUMMARY)
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
 }
 
 // ---- recording
@@ -243,7 +267,7 @@ async function stopRecording() {
   if (!current) return
   recording = null
   const mine = ++run
-  set('busy', 'Распознаю…')
+  set('busy', RECOGNIZING)
   await sleep(300)   // the last words are still on the way
   current.close()
   try {
@@ -251,14 +275,14 @@ async function stopRecording() {
     const { text } = pcm.length < RATE / 2 ? { text: '' } : await service('/transcribe', { bytes: pcm, responseType: 'bytes' }).then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
     if (mine !== run) return
     if (!text) {
-      show('Ничего не расслышал.')
+      show('Did not hear anything.')
       set('idle')
       return void (waitingTurn && announce())
     }
-    const command = speech.voiceCommand(text)
+    const command = speech.mayBeCommand(text) ? speech.parseCommand(await ask(speech.TRANSLATE_SYSTEM, speech.phrasePrompt(text))) : null
+    if (mine !== run) return
     if (command === 'details') return void details()
     if (command === 'repeat') return void repeat()
-    if (command === 'cancel') return set('idle')
     // The user has not heard the new answer yet, so the phrase waits for a tap after it
     if (waitingTurn) {
       queued = text
@@ -272,12 +296,12 @@ async function stopRecording() {
 
 async function sendPrompt(text) {
   const mine = ++run
-  show(`«${text}»`)
-  set('busy', 'Отправляю…')
+  show(`“${text}”`)
+  set('busy', SENDING)
   try {
     const { sent } = await host.prompt({ text, send: true })
     if (mine !== run) return
-    if (sent !== 'sent') throw new Error(sent === 'no-model' ? 'В чате не выбрана модель.' : 'Промпт не отправился.')
+    if (sent !== 'sent') throw new Error(sent === 'no-model' ? 'No model is selected in the chat.' : 'The prompt was not sent.')
     queued = null
   } catch (error) {
     if (mine !== run) return
@@ -293,7 +317,7 @@ byId('main').onclick = () => {
   unlock()
   if (!session) return
   if (state === 'recording') return void stopRecording()
-  if (state === 'opening' || (state === 'busy' && label.startsWith('Распознаю')) || (state === 'busy' && label.startsWith('Отправляю'))) return
+  if (state === 'opening' || (state === 'busy' && label === RECOGNIZING) || (state === 'busy' && label === SENDING)) return
   if (state === 'blocked') {
     const mine = ++run
     return void play(blockedBuffer, mine)
@@ -315,7 +339,7 @@ host.onSession((next) => {
 })
 host.onServiceEvent(({ topic, data }) => {
   if (topic !== 'turn' || !session || data?.sessionId !== session.id) return
-  if (state === 'opening' || state === 'recording' || (state === 'busy' && label.startsWith('Распознаю'))) waitingTurn = true
+  if (state === 'opening' || state === 'recording' || (state === 'busy' && label === RECOGNIZING)) waitingTurn = true
   else void announce()
 })
 // The service must run before the first answer, otherwise the first event waits for its start

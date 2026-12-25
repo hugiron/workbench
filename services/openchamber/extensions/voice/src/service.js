@@ -6,7 +6,6 @@ import { createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from 
 
 const OPENCHAMBER = 'http://127.0.0.1:3000'
 const CHUNK = 32_000
-const RUSSIAN = 'Это обычное предложение на русском языке, по нему выбирается голос для озвучки ответа.'
 // Multilingual models, the best first. The default one may know only English.
 const STT_MODELS = ['parakeet-ultra-int8', 'parakeet-tdt-0.6b-v3-int8', 'whisper-large-v3-turbo-int8', 'qwen3-asr-0.6b-int8', 'whisper-tiny-int8']
 
@@ -20,12 +19,12 @@ async function transcribe(pcm) {
   const status = await (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
   const installed = new Set(status.models.filter((model) => model.installed).map((model) => model.id))
   const localModel = STT_MODELS.find((id) => installed.has(id))
-  if (!localModel) throw new Failure('Нет модели распознавания. Скачай её в Settings → Voice.')
+  if (!localModel) throw new Failure('No speech recognition model is installed. Download one in Settings → Voice.')
 
   return new Promise((resolve, reject) => {
     const dictationId = `voice-${randomUUID()}`
     const socket = new WebSocket(`${OPENCHAMBER.replace('http', 'ws')}/api/dictation/ws`)
-    const timer = setTimeout(() => finish(reject, new Failure('Распознавание не ответило.')), 60_000)
+    const timer = setTimeout(() => finish(reject, new Failure('Speech recognition did not answer.')), 60_000)
     const finish = (done, value) => {
       clearTimeout(timer)
       socket.close()
@@ -48,22 +47,31 @@ async function transcribe(pcm) {
         sendAudio()
       }
       if (message.type === 'final') finish(resolve, message.text.trim())
-      if (message.type === 'error') finish(reject, new Failure(message.message ?? message.error ?? 'Ошибка распознавания.'))
+      if (message.type === 'error') finish(reject, new Failure(message.message ?? message.error ?? 'Speech recognition failed.'))
     }
-    socket.onerror = () => finish(reject, new Failure('Распознавание недоступно.'))
+    socket.onerror = () => finish(reject, new Failure('Speech recognition is not available.'))
   })
 }
 
+/** The first installed voice made for one language, so that installing a voice also chooses the spoken language. */
+async function findVoice() {
+  const { ttsModels } = await (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
+  const installed = ttsModels.filter((model) => model.installed)
+  const voice = installed.find((model) => model.languages.length === 1) ?? installed[0]
+  if (!voice) throw new Failure('No voice is installed. Download one in Settings → Voice.')
+  return { model: voice.id, language: voice.languages[0] }
+}
+
 async function speak(text) {
-  // OpenChamber picks an installed voice for the language of the sample. A short text alone is often taken for another language
+  const { model } = await findVoice()
   const response = await fetch(`${OPENCHAMBER}/api/dictation/tts/speak`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, model: 'supertonic-3', language: 'auto', languageSample: RUSSIAN }),
+    body: JSON.stringify({ text, model }),
   })
   if (response.ok) return Buffer.from(await response.arrayBuffer())
-  const { reasonCode, error } = await response.json().catch(() => ({}))
-  throw new Failure(reasonCode === 'models_missing' ? 'Нет русского голоса. Скачай его в Settings → Voice.' : error ?? 'Ошибка озвучки.')
+  const { error } = await response.json().catch(() => ({}))
+  throw new Failure(error ?? 'Speech synthesis failed.')
 }
 
 async function readBody(request) {
@@ -90,6 +98,8 @@ async function handle(request) {
     }
     case 'GET /turn':
       return turns.get(url.searchParams.get('session')) ?? null
+    case 'GET /voice':
+      return findVoice()
     case 'POST /transcribe':
       return { text: await transcribe(await readBody(request)) }
     case 'POST /speak':
@@ -111,6 +121,6 @@ createServer(async (request, response) => {
     reply(result === undefined ? 404 : 200, result === undefined ? { error: 'Not found' } : result)
   } catch (error) {
     if (!(error instanceof Failure)) console.error(error)
-    reply(error instanceof Failure ? 422 : 500, { error: error instanceof Failure ? error.message : 'Сервис голоса не справился.' })
+    reply(error instanceof Failure ? 422 : 500, { error: error instanceof Failure ? error.message : 'The voice service failed.' })
   }
 }).listen(Number(process.env.OPENCHAMBER_SERVICE_PORT), '127.0.0.1')
