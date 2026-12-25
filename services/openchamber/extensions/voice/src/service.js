@@ -2,6 +2,8 @@
 // /api/dictation is not a part of the extension SDK: check this file when OpenChamber is updated.
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
+import { splitForSpeech } from './speech.js'
+import { createTera } from './tera.js'
 import { createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
 
 const OPENCHAMBER = 'http://127.0.0.1:3000'
@@ -9,8 +11,12 @@ const CHUNK = 32_000
 // Multilingual models, the best first. The default one may know only English.
 const STT_MODELS = ['parakeet-ultra-int8', 'parakeet-tdt-0.6b-v3-int8', 'whisper-large-v3-turbo-int8', 'qwen3-asr-0.6b-int8', 'whisper-tiny-int8']
 
+// Values of the "voice" setting in package.json
+const TERA_VOICES = { 'tera-ru-male': 'ru_m5', 'tera-ru-female': 'ru_f1' }
+
 const token = process.env.OPENCHAMBER_SERVICE_TOKEN
 const host = createServiceHost({ env: process.env })
+const tera = createTera(process.env.OPENCHAMBER_SERVICE_DATA_DIR)
 const turns = new Map()   // session id → the last event with its content
 
 class Failure extends Error {}
@@ -54,7 +60,7 @@ async function transcribe(pcm) {
 }
 
 /** The first installed voice made for one language, so that installing a voice also chooses the spoken language. */
-async function findVoice() {
+async function findOpenChamberVoice() {
   const { ttsModels } = await (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
   const installed = ttsModels.filter((model) => model.installed)
   const voice = installed.find((model) => model.languages.length === 1) ?? installed[0]
@@ -62,8 +68,27 @@ async function findVoice() {
   return { model: voice.id, language: voice.languages[0] }
 }
 
+/** The voice from the settings. While it is being installed, a voice of OpenChamber for the same language speaks instead. */
+async function findVoice() {
+  const { voice } = await host.readSettings()
+  if (!Object.hasOwn(TERA_VOICES, voice ?? '')) return findOpenChamberVoice()
+  const preparing = tera.prepare()
+  if (!preparing) {
+    void tera.warm()
+    return { teraVoice: TERA_VOICES[voice], language: 'ru' }
+  }
+  const substitute = await findOpenChamberVoice().catch(() => null)
+  return { language: 'ru', preparing, ...(substitute?.language === 'ru' && { model: substitute.model }) }
+}
+
 async function speak(text) {
-  const { model } = await findVoice()
+  const { teraVoice, model, language, preparing } = await findVoice()
+  if (teraVoice) {
+    const parts = splitForSpeech(text, language)
+    if (!parts.length) throw new Failure('There is nothing to say.')
+    return tera.speak(parts, teraVoice)
+  }
+  if (!model) throw new Failure(preparing.error ? `The voice could not be installed: ${preparing.error}` : `The voice is being installed: ${preparing.percent}%`)
   const response = await fetch(`${OPENCHAMBER}/api/dictation/tts/speak`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -90,6 +115,7 @@ async function handle(request) {
       if (!received) throw new Failure('Not a session event')
       const { event, content } = received
       if (event.session.parentId) return { ok: true }   // a subagent
+      void findVoice().catch(() => {})   // starts the voice while the summary is being made
       turns.delete(event.session.id)
       turns.set(event.session.id, { id: event.id, content })
       if (turns.size > 50) turns.delete(turns.keys().next().value)
@@ -124,3 +150,8 @@ createServer(async (request, response) => {
     reply(error instanceof Failure ? 422 : 500, { error: error instanceof Failure ? error.message : 'The voice service failed.' })
   }
 }).listen(Number(process.env.OPENCHAMBER_SERVICE_PORT), '127.0.0.1')
+
+process.on('SIGTERM', () => {
+  tera.stop()
+  process.exit()
+})

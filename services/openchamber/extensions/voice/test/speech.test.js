@@ -55,3 +55,27 @@ test('audio is resampled to 16 kHz', () => {
   expect(pcm.length).toBe(RATE * 2)
   expect(new Int16Array(pcm.buffer)[100]).toBe(16383)
 })
+
+test('text is split into parts by sentences without losing words', () => {
+  const text = 'One short sentence. Another one! And a question? '.repeat(20).trim()
+  const parts = speech.splitForSpeech(text, 'en')
+  expect(parts.join(' ')).toBe(text)
+  expect(parts.length).toBeGreaterThan(1)
+  for (const part of parts) {
+    expect(part.length).toBeLessThanOrEqual(200)
+    expect(part).toMatch(/[.!?]$/)
+  }
+})
+
+test('a sentence longer than a part is split between words', () => {
+  const text = `${'word '.repeat(100)}${'x'.repeat(450)}`
+  const parts = speech.splitForSpeech(text, 'en')
+  expect(parts.join('').replaceAll(' ', '')).toBe(text.replaceAll(' ', ''))
+  for (const part of parts) expect(part.length).toBeLessThanOrEqual(200)
+})
+
+test('versions are not lost and punctuation alone is not spoken', () => {
+  expect(speech.splitForSpeech('Version 1.8.2 is out.', 'en')).toEqual(['Version 1 8 2 is out.'])
+  expect(speech.splitForSpeech('Now 2.5 times faster, see v2.', 'en')).toEqual(['Now 2.5 times faster, see v 2.'])
+  expect(speech.splitForSpeech(' ... — ! ', 'en')).toEqual([])
+})

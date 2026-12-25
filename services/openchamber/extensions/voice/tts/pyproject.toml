@@ -1,0 +1,13 @@
+[project]
+name = "workbench-voice-tts"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "num2words==0.5.14",
+  "numpy",
+  "onnxruntime",
+  "transformers",   # only its tokenizers are used
+]
+
+[tool.uv]
+package = false

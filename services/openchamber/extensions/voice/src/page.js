@@ -163,7 +163,7 @@ async function announce() {
       const notice = speech.describeEvent(turn.content)
       show(notice)
       set('busy', 'Preparing the voice…')
-      const text = await ask(speech.noticeSystem(speech.languageName(language)), notice)
+      const text = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(notice))
       return void (mine === run && await say(text ?? notice))
     }
     const { reply } = turn.content
@@ -343,5 +343,16 @@ host.onServiceEvent(({ topic, data }) => {
   else void announce()
 })
 // The service must run before the first answer, otherwise the first event waits for its start
-service('/turn', { method: 'GET', query: { session: '' } }).catch(fail)
+async function watchVoice(waited = false) {
+  try {
+    const { preparing } = await service('/voice', { method: 'GET' })
+    const free = state === 'idle' && !queued && !last
+    if (free && preparing) show(preparing.error ? `The voice could not be installed: ${preparing.error}` : `Installing the voice: ${preparing.percent}%`)
+    if (free && waited && !preparing) show('The new voice is ready.')
+    if (preparing) setTimeout(() => watchVoice(true), 3000)
+  } catch (error) {
+    if (state === 'idle') fail(error)
+  }
+}
+void watchVoice()
 render()
