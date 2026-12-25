@@ -1,0 +1,29 @@
+{
+  "name": "workbench-voice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/page.js --format=iife --target=browser --minify --outfile=page/main.js && bun build src/service.js --format=esm --target=node --minify --outfile=service/main.js",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@openchamber/sdk": "2.12.0"
+  },
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": { "openchamber": ">=2.12.0" },
+    "id": "workbench-voice",
+    "name": "Голос",
+    "icon": "mic",
+    "contributes": {
+      "page": { "entry": "page/index.html", "title": "Голос", "mobile": true },
+      "capabilities": ["prompt", "model", "microphone"],
+      "service": { "entry": "service/main.js", "runtime": "host" },
+      "sessionEvents": {
+        "events": ["turn-finished", "turn-failed", "permission-asked", "question-asked"],
+        "content": true
+      }
+    }
+  }
+}
