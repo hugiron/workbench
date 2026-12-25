@@ -15,3 +15,5 @@ This repository sets up the whole environment from scratch. Anyone who follows t
   service. Describe these steps in the README.
 - **Check a change on empty volumes and on an existing setup.** Use a separate Compose project for the empty one;
   never delete the volumes of a working stack.
+- **Keep manual OpenChamber steps in `services/openchamber/README.md`.** Add a step only after the user has tried it and
+  confirmed that it works. Give the recommended value of each setting and a way to check the result.

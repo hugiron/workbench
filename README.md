@@ -17,6 +17,7 @@ and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 justfile                        → the `just run` and `just key` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
+services/openchamber/README.md  → setting up OpenChamber after the installation
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/caddy/                 → project picker for VS Code
@@ -86,43 +87,13 @@ not enough: commits signed with it are not shown as verified.
 
 The host itself needs no setup: it is trusted automatically on the first connection.
 
-### 4. First project
+### 4. OpenChamber
 
-1. Clone a repository from the OpenChamber or VS Code terminal, one folder per project:
+Go through [Setting up OpenChamber](services/openchamber/README.md): LLM provider, voice input, backlog rules and
+the first project.
 
-   ```bash
-   cd /home/openchamber/workspaces && git clone git@github.com:<owner>/<project>.git
-   ```
-
-2. **OpenChamber**: connect an LLM provider in **Settings → Providers**, add `/home/openchamber/workspaces/<project>`
-   as a project, pick a model and send a message. Use a separate API key for this stack: the agents can read it.
-   The built-in `opencode` provider is turned off in `opencode.jsonc` (`policies`): its free models send your code to
-   OpenCode's servers.
-
-   To use a Claude subscription instead of an API key, open the project, connect **Claude Agent** in
-   **Settings → Providers** and press the sign-in button next to the account: it runs `claude auth login` in the
-   OpenChamber terminal, where you finish signing in. If there is no button, run the command there yourself.
-   The login is kept in a volume, and the agents can read it too.
-
-3. **VS Code**: open the address and choose the project. Only whole projects can be opened: a subfolder leads to its project.
-
-### 5. Backlog
-
-Nothing to install: OpenCode is connected to the backlog and loads its rules from the backlog-mcp repository on every start
-(`instructions` in `services/openchamber/opencode/opencode.jsonc`). For each new project, ask the agent once:
-
-> Register this project in the backlog: check `whoami`, then create the project with the current directory as its root.
-
-It should appear at `https://memory.<tailnet>.ts.net`. From then on the agent searches the backlog before a task,
-files and claims tasks, and saves agreements as notes. For larger work, name a skill in your request:
-
-| Skill | Use it to |
-|---|---|
-| `backlog:planning` | turn a large request into an epic with tasks |
-| `backlog:autopilot` | carry out an epic without supervision |
-| `backlog:triage` | clean up the board: statuses, priorities, duplicates |
-
-To add your own rules for all projects, create `services/openchamber/opencode/AGENTS.md`.
+To open a project in VS Code, open the address and choose it. Only whole projects can be opened: a subfolder leads to its
+project.
 
 ## Day-to-day
 
