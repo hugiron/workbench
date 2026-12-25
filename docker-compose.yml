@@ -1,7 +1,7 @@
 name: workbench   # also the prefix of the volume names
 
 services:
-  # The only entry point: it forwards requests to the other services by name, no ports are published on the host
+  # The main entry point: it forwards requests to the other services by name, no ports are published on the host
   tailscale:
     image: tailscale/tailscale
     hostname: workbench
@@ -20,6 +20,19 @@ services:
     healthcheck:
       test: tailscale status >/dev/null && for s in agent code memory; do tailscale serve advertise svc:$$s || exit 1; done
       interval: 15s
+    restart: unless-stopped
+
+  # The optional second entry point, for browsers without Tailscale. The profile keeps it out of a plain
+  # `docker compose up`: `just tunnel`, a part of `just run`, starts it if it is configured in .env.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [tunnel]
+    command: tunnel --config /etc/cloudflared/config.yml run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    configs:
+      - source: cloudflared
+        target: /etc/cloudflared/config.yml
     restart: unless-stopped
 
   openchamber:
@@ -77,7 +90,7 @@ services:
     environment:
       BACKLOG_MCP_PROTOCOL: http
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
-      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://memory.${TAILNET}"]'
+      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://memory.${TAILNET}", "https://memory.${PUBLIC_DOMAIN:-tunnel-off.invalid}"]'
     volumes:
       - backlog:/data
     restart: unless-stopped
@@ -111,6 +124,30 @@ configs:
   ssh-accept-new:
     content: |
       StrictHostKeyChecking accept-new
+
+  # The services have no passwords, so cloudflared itself rejects every request that is not signed by Cloudflare Access.
+  # If the Access application is deleted or misconfigured, the addresses stop working instead of opening to everyone.
+  # Every rule needs its own `access`: cloudflared silently ignores it in the top-level originRequest.
+  cloudflared:
+    content: |
+      ingress:
+        - hostname: "agent.${PUBLIC_DOMAIN:-}"
+          service: http://openchamber:3000
+          originRequest:
+            httpHostHeader: "agent.${TAILNET}"   # the only name OpenChamber accepts without a password
+            access: &access
+              required: true
+              teamName: "${CF_ACCESS_TEAM:-}"
+              audTag: ["${CF_ACCESS_AUD:-}"]
+        - hostname: "code.${PUBLIC_DOMAIN:-}"
+          service: http://caddy:8080
+          originRequest:
+            access: *access
+        - hostname: "memory.${PUBLIC_DOMAIN:-}"
+          service: http://backlog:3009
+          originRequest:
+            access: *access
+        - service: http_status:404
 
   # Tailscale Services: each one gets its own HTTPS name in the tailnet
   tailscale-serve:
