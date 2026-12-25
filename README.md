@@ -123,8 +123,8 @@ enough. Use the domain itself, not a subdomain: the free certificate does not co
    | Access policy | action **Allow**, include **Emails**: only your address |
    | Session Duration | 1 week; a longer one is riskier if the device is stolen |
 
-4. Fill in `PUBLIC_DOMAIN`, `CF_ACCESS_TEAM` and `CF_ACCESS_AUD` in `.env`, and leave `TUNNEL_TOKEN` empty. The team name is in **Zero Trust → Settings**, the AUD tag is in **Additional
-   settings** of the application.
+4. Fill in `PUBLIC_DOMAIN`, `CF_ACCESS_TEAM` and `CF_ACCESS_AUD` in `.env`, and leave `TUNNEL_TOKEN` empty. The team name
+   is in **Zero Trust → Settings**, the AUD tag is in **Additional settings** of the application.
 5. Start the tunnel together with the rest of the stack:
 
    ```bash
@@ -134,16 +134,18 @@ enough. Use the domain itself, not a subdomain: the free certificate does not co
    The first time it prints a link at the end: open it, sign in to Cloudflare and choose the same domain. The tunnel and its DNS
    records are then created automatically, the token is saved in `.env`, and the next runs do not ask again.
 
-   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run `just tunnel`:
-   it repeats only this step and does not restart the stack.
+   If it fails because a DNS record already exists, delete that record in Cloudflare and run `just tunnel`: it repeats
+   only this step and does not restart the stack.
+
    Do not use one domain for two stacks: they would share the tunnel, and requests would reach either of them.
 
 **Check:** open `https://agent.<your domain>` in a private window. Cloudflare must ask you to log in, and OpenChamber opens after that.
 If it does not, see `docker compose logs cloudflared`. Plain `docker compose up` and `down` skip the tunnel: add `--profile tunnel`.
 
-To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`: the tunnel container is removed. After changing the domain, clear
-`TUNNEL_TOKEN` too. If a device is lost,
-[revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
+To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`: the tunnel container is removed. To change the domain, set
+the new one, clear `TUNNEL_TOKEN` and run `just run`.
+
+If a device is lost, [revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
 
 ## Day-to-day
 
