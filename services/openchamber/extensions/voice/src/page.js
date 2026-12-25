@@ -3,7 +3,6 @@ import { RATE, loudness, toPcm16 } from './audio.js'
 import * as speech from './speech.js'
 
 const RECORD_MAX_MS = 5 * 60_000
-const SOUND_TEST_MS = 2 * 60_000
 
 const host = connectHost()
 const byId = (id) => document.getElementById(id)
@@ -63,7 +62,6 @@ function render() {
   else if (state === 'speaking' || state === 'blocked') buttons.push(['Хватит', stopEverything])
   else if (waiting) buttons.push(['Удалить фразу', () => { queued = null; show(''); render() }])
   else if (state === 'idle' && last) buttons.push(['Повторить', repeat], ['Подробнее', details])
-  else if (state === 'idle') buttons.push(['Проверить звук через 2 минуты', soundTest])
   byId('more').replaceChildren(...buttons.map(([text, action]) => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -192,13 +190,6 @@ async function details() {
   set('busy', 'Готовлю подробности…')
   const text = await summarize(speech.DETAILS_SYSTEM, speech.detailsPrompt(reply, spoken))
   if (mine === run) await say(text ?? speech.fallbackSpeech(reply))
-}
-
-async function soundTest() {
-  const mine = ++run
-  set('busy', 'Жди 2 минуты, ничего не нажимай')
-  await sleep(SOUND_TEST_MS)
-  if (mine === run) await say('Проверка звука. Если ты это слышишь, ответы будут звучать сами.')
 }
 
 // ---- recording
