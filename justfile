@@ -1,10 +1,53 @@
 # (Re)start the whole stack, apply config changes, remove containers of deleted services and print the SSH key
-run: && key _tunnel
+run: && key tunnel
     docker compose up -d --build --force-recreate --remove-orphans
 
-# Create the optional Cloudflare tunnel; does nothing if it is turned off or already created
-_tunnel:
-    @docker compose --progress quiet run --rm cloudflared setup
+# Start the optional Cloudflare tunnel, or remove it if it is off in .env. Creates the tunnel the first time. Part of `just run`
+tunnel:
+    #!/usr/bin/env sh
+    set -eu
+    value() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"' \r"; }
+    compose() { docker compose --profile tunnel "$@"; }
+
+    domain=$(value PUBLIC_DOMAIN) team=$(value CF_ACCESS_TEAM) aud=$(value CF_ACCESS_AUD)
+    if [ -z "$domain" ] || [ -z "$team" ] || [ -z "$aud" ]; then
+        if [ -n "$domain$team$aud" ]; then
+            echo 'The Cloudflare tunnel is off: it needs PUBLIC_DOMAIN, CF_ACCESS_TEAM and CF_ACCESS_AUD in .env' >&2
+        fi
+        if [ -n "$(compose ps -aq cloudflared)" ]; then compose rm --stop --force cloudflared; fi
+        exit
+    fi
+
+    if [ -z "$(value TUNNEL_TOKEN)" ]; then
+        # The login certificate can change the DNS records of the domain, so it is kept only during the setup
+        image=$(compose config --images cloudflared)
+        volume=$(docker volume create)
+        trap 'docker volume rm --force "$volume" >/dev/null; echo "The tunnel is not created, the rest of the stack works. To try again: just tunnel" >&2' EXIT
+        trap 'exit 1' INT TERM
+        cloudflared() { docker run --rm --init --user 0 --env HOME=/setup --volume "$volume:/setup" "$image" tunnel "$@"; }
+
+        printf '\nSetting up the Cloudflare tunnel. Open the link below, sign in and choose the domain %s\n\n' "$domain"
+        cloudflared login
+        # Use the tunnel left from an earlier installation, if there is one: the DNS records already point to it
+        name=workbench-$domain
+        if ! token=$(cloudflared token "$name" 2>/dev/null); then
+            cloudflared create "$name"
+            token=$(cloudflared token "$name")
+        fi
+        for service in agent code memory; do
+            # Fails if the name is already used for something else, instead of replacing the record
+            cloudflared route dns "$name" "$service.$domain"
+        done
+        env=$(token=$token awk '
+            /^TUNNEL_TOKEN=/ { print "TUNNEL_TOKEN=" ENVIRON["token"]; found = 1; next }
+            { print }
+            END { if (!found) print "TUNNEL_TOKEN=" ENVIRON["token"] }' .env)
+        printf '%s\n' "$env" > .env
+        trap - EXIT
+        docker volume rm --force "$volume" >/dev/null
+    fi
+    compose up -d --force-recreate cloudflared
+    echo "The Cloudflare tunnel is on: https://agent.$domain"
 
 # Print the public SSH key of the stack; on the first start it takes a moment to appear
 key:

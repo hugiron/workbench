@@ -15,14 +15,13 @@ browser through Cloudflare, after a login there (step 5).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run` and `just key` commands
+justfile                        → the `just run`, `just key` and `just tunnel` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/caddy/                 → project picker for VS Code
-services/cloudflared/           → optional access without Tailscale
 AGENTS.md                       → rules for changing this repository
 ```
 
@@ -124,7 +123,7 @@ enough. Use the domain itself, not a subdomain: the free certificate does not co
    | Access policy | action **Allow**, include **Emails**: only your address |
    | Session Duration | 1 week; a longer one is riskier if the device is stolen |
 
-4. Fill in the last three variables in `.env`. The team name is in **Zero Trust → Settings**, the AUD tag is in **Additional
+4. Fill in `PUBLIC_DOMAIN`, `CF_ACCESS_TEAM` and `CF_ACCESS_AUD` in `.env`, and leave `TUNNEL_TOKEN` empty. The team name is in **Zero Trust → Settings**, the AUD tag is in **Additional
    settings** of the application.
 5. Start the tunnel together with the rest of the stack:
 
@@ -133,15 +132,17 @@ enough. Use the domain itself, not a subdomain: the free certificate does not co
    ```
 
    The first time it prints a link at the end: open it, sign in to Cloudflare and choose the same domain. The tunnel and its DNS
-   records are then created automatically, and the next runs do not ask again.
+   records are then created automatically, the token is saved in `.env`, and the next runs do not ask again.
 
-   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run it again.
+   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run `just tunnel`:
+   it repeats only this step and does not restart the stack.
    Do not use one domain for two stacks: they would share the tunnel, and requests would reach either of them.
 
 **Check:** open `https://agent.<your domain>` in a private window. Cloudflare must ask you to log in, and OpenChamber opens after that.
-If it does not, see `docker compose logs cloudflared`.
+If it does not, see `docker compose logs cloudflared`. Plain `docker compose up` and `down` skip the tunnel: add `--profile tunnel`.
 
-To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`: the tunnel container is removed. If a device is lost,
+To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`: the tunnel container is removed. After changing the domain, clear
+`TUNNEL_TOKEN` too. If a device is lost,
 [revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
 
 ## Day-to-day
@@ -155,9 +156,9 @@ just run
 Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
 
 To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
-the Cloudflare tunnel is in `services/cloudflared/Dockerfile`.
+the Cloudflare tunnel is in `docker-compose.yml`.
 
-**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key, the Claude login and the tunnel credentials. Without `-v` they are kept.
+**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
 ## Good to know
 

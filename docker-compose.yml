@@ -22,21 +22,17 @@ services:
       interval: 15s
     restart: unless-stopped
 
-  # The optional second entry point, for browsers without Tailscale; runs only if all its variables are set in .env
+  # The optional second entry point, for browsers without Tailscale. The profile keeps it out of a plain
+  # `docker compose up`: `just tunnel`, a part of `just run`, starts it if it is configured in .env.
   cloudflared:
-    build: ./services/cloudflared
-    # 01 if all three are set, otherwise 0: then there is no container, and `just run` removes an existing one
-    scale: 0${PUBLIC_DOMAIN:+${CF_ACCESS_TEAM:+${CF_ACCESS_AUD:+1}}}
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [tunnel]
+    command: tunnel --config /etc/cloudflared/config.yml run
     environment:
-      HOME: /data
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-}
-      CF_ACCESS_TEAM: ${CF_ACCESS_TEAM:-}
-      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     configs:
       - source: cloudflared
         target: /etc/cloudflared/config.yml
-    volumes:
-      - cloudflared:/data   # not mounted anywhere else, so the agents cannot read the tunnel credentials
     restart: unless-stopped
 
   openchamber:
@@ -94,7 +90,7 @@ services:
     environment:
       BACKLOG_MCP_PROTOCOL: http
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
-      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://memory.${TAILNET}"${PUBLIC_DOMAIN:+,"https://memory.${PUBLIC_DOMAIN}"}]'
+      BACKLOG_MCP_HTTP_ALLOWED_ORIGIN: '["https://memory.${TAILNET}", "https://memory.${PUBLIC_DOMAIN:-tunnel-off.invalid}"]'
     volumes:
       - backlog:/data
     restart: unless-stopped
@@ -102,7 +98,6 @@ services:
 # All data lives here; `docker compose down -v` deletes it
 volumes:
   tailscale:
-  cloudflared:
   openchamber:
   opencode:
   ssh:
