@@ -2,6 +2,10 @@
 run: && key
     docker compose up -d --build --force-recreate --remove-orphans
 
+# Create the Cloudflare tunnel and its DNS records (once, see "Access without Tailscale" in README.md)
+tunnel:
+    docker compose run --rm --build cloudflared setup
+
 # Print the public SSH key of the stack; on the first start it takes a moment to appear
 key:
     #!/usr/bin/env sh

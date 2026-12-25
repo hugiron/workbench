@@ -1,6 +1,6 @@
 # workbench
 
-Remote development stack, reachable only from your Tailscale network:
+Remote development stack, reachable from your Tailscale network:
 
 | Address | What it is |
 |---|---|
@@ -8,26 +8,28 @@ Remote development stack, reachable only from your Tailscale network:
 | `https://code.<tailnet>.ts.net` | VS Code in the browser (code-server) |
 | `https://memory.<tailnet>.ts.net` | backlog-mcp, the task tracker and memory shared by you and the agents |
 
-There are no passwords: access is controlled by the Tailscale policy (step 1).
+There are no passwords: access is controlled by the Tailscale policy (step 1). Optionally, the same services also open in any
+browser through Cloudflare, after a login there (step 5).
 
 **Install first:** [just](https://just.systems/man/en/packages.html), [Docker Engine](https://docs.docker.com/engine/install/)
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run` and `just key` commands
+justfile                        → the `just run`, `just key` and `just tunnel` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/caddy/                 → project picker for VS Code
+services/cloudflared/           → optional access without Tailscale
 AGENTS.md                       → rules for changing this repository
 ```
 
 Projects and service data live in Docker volumes, listed at the end of `docker-compose.yml`.
 
 The services share a Docker network and reach each other by service name, for example `http://backlog:3009`. No ports are
-published on the host: from outside, Tailscale is the only way in.
+published on the host: from outside, the only ways in are Tailscale and, if you turn it on, the Cloudflare tunnel.
 
 ## Setup
 
@@ -95,6 +97,54 @@ the first project.
 To open a project in VS Code, open the address and choose it. Only whole projects can be opened: a subfolder leads to its
 project.
 
+### 5. Access without Tailscale (optional)
+
+For a browser where Tailscale cannot be installed, such as the one in a car. The services get a second set of addresses,
+`agent.`, `code.` and `memory.<your domain>`, open to the internet behind a Cloudflare Access login. The Tailscale addresses keep
+working without a login.
+
+Before turning it on, note that:
+
+- The Access login is the only lock: whoever passes it gets a terminal, your code and the SSH key. Turn on two-factor
+  authentication for your Cloudflare account and your mailbox.
+- Cloudflare decrypts the traffic on its side, so technically it can see it.
+
+You need a domain [added to Cloudflare](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/); the free plan is
+enough. Use the domain itself, not a subdomain: the free certificate does not cover `agent.dev.example.com`.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), open **Zero Trust** and choose a team name. The Free plan also asks
+   for payment details.
+2. To log in with a code from an email, add **One-time PIN** in **Zero Trust → Integrations → Identity providers**. Otherwise you
+   log in with your Cloudflare account.
+3. In **Zero Trust → Access controls → Applications**, create one application of the type **Self-hosted and private**:
+
+   | Setting | Value |
+   |---|---|
+   | Public hostnames | `agent.<your domain>`, `code.<your domain>`, `memory.<your domain>`, all three in this application |
+   | Access policy | action **Allow**, include **Emails**: only your address |
+   | Session Duration | 1 week; a longer one is riskier if the device is stolen |
+
+4. Fill in the last three variables in `.env`. The team name is in **Zero Trust → Settings**, the AUD tag is in **Additional
+   settings** of the application.
+5. Create the tunnel. The command prints a link: open it and choose the same domain.
+
+   ```bash
+   just tunnel
+   ```
+
+   If it fails because a DNS record already exists, delete that record in Cloudflare or choose another domain, and run it again.
+6. Apply the settings:
+
+   ```bash
+   just run
+   ```
+
+**Check:** open `https://agent.<your domain>` in a private window. Cloudflare must ask you to log in, and OpenChamber opens after that.
+If it does not, see `docker compose logs cloudflared`.
+
+To turn it off, clear `PUBLIC_DOMAIN` in `.env` and run `just run`. If a device is lost,
+[revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
+
 ## Day-to-day
 
 To start the stack or apply any change in this repository or in `.env` (skills, agents, configs):
@@ -105,9 +155,10 @@ just run
 
 Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
 
-To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`.
+To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
+the Cloudflare tunnel is in `services/cloudflared/Dockerfile`.
 
-**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
+**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key, the Claude login and the tunnel credentials. Without `-v` they are kept.
 
 ## Good to know
 
@@ -117,4 +168,6 @@ To update OpenChamber or Claude Code, change its version in `services/openchambe
 - The project restriction in VS Code applies to its window, it is not a sandbox: the terminal works as usual.
 - `/proxy/<port>/` in VS Code opens only the servers started in its own terminal, not those started by an agent in
   OpenChamber: each container has its own `localhost`.
+- Through Cloudflare, connect only browsers. MCP clients outside the stack cannot pass the login page: use the Tailscale address.
+- The panels of OpenChamber extensions may stay empty at the Cloudflare address: their requests carry no Access login.
 - The service names and the tailnet name appear in public certificate logs. This does not give anyone access.
