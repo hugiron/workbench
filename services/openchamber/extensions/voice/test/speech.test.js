@@ -91,3 +91,25 @@ test('splitting a part again does not change it', () => {
   const parts = speech.splitForSpeech(text, 'ru', { quickStart: true })
   for (const part of parts) expect(speech.splitForSpeech(part, 'ru')).toEqual([part])
 })
+
+test('only the part written for the ear is read, the details stay in the chat', () => {
+  const spoken = 'Готово, тесты проходят. Сборку я не проверял. ' + 'Это обычный рассказ о том, что изменилось. '.repeat(10)
+  expect(speech.spokenPart(`${spoken}\n\n---\n\n| a | b |\n\`\`\`\ncode\n\`\`\`\n---\nhttps://x.dev`, 'ru')).toBe(spoken.trim())
+  expect(speech.spokenPart(spoken, 'ru')).toBe(spoken.trim())
+})
+
+test('an answer that was not written for the ear needs a summary', () => {
+  expect(speech.spokenPart('All tests pass.', 'ru')).toBe(null)
+  expect(speech.spokenPart('Вот код:\n```\nrm\n```\n---\nПодробности', 'ru')).toBe(null)
+  expect(speech.spokenPart('## Итог\nГотово.', 'ru')).toBe(null)
+  expect(speech.spokenPart('| Файл | Итог |\n|---|---|\n| один | готово |', 'ru')).toBe(null)
+  expect(speech.spokenPart('Слово за словом. '.repeat(100), 'ru')).toBe(null)
+  expect(speech.spokenPart('---\nГотово.', 'ru')).toBe(null)
+})
+
+test('the note for the agent keeps the phrase first and names the spoken language', () => {
+  const message = speech.withVoiceNote('Почини вход', 'Russian')
+  expect(message.startsWith('Почини вход\n')).toBe(true)
+  expect(message).toContain('ё')
+  expect(speech.withVoiceNote('Hi', 'English')).not.toContain('ё')
+})

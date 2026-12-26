@@ -264,9 +264,10 @@ async function announce() {
     }
     const { reply } = turn.content
     if (!reply.trim()) return
-    let spoken = speech.cleanForSpeech(reply)
+    let spoken = turn.voiced ? speech.spokenPart(reply, language) : null
     let note
-    if (speech.needsSummary(reply, language)) {
+    if (!spoken && !speech.needsSummary(reply, language)) spoken = speech.cleanForSpeech(reply)
+    if (!spoken) {
       set('busy', STEPS.summarize)
       const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
       if (mine !== run) return

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createOnce } from './once.js'
-import { splitForSpeech } from './speech.js'
+import { languageName, splitForSpeech, withVoiceNote } from './speech.js'
 import { createTera } from './tera.js'
 import { ServiceHostError, createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
 
@@ -21,6 +21,7 @@ const token = process.env.OPENCHAMBER_SERVICE_TOKEN
 const host = createServiceHost({ env: process.env })
 const tera = createTera(process.env.OPENCHAMBER_SERVICE_DATA_DIR)
 const once = createOnce()
+const voiced = new Set()   // sessions whose running turn has a phrase from this page: the agent was asked to answer for the ear
 let pageSeen = 0          // when the page last asked for the voice
 const turns = new Map()   // session id → the last event with its content
 
@@ -135,9 +136,12 @@ async function speak(text, spellsYo) {
 async function deliver(query, prompt) {
   const session = query.get('session')
   const send = async () => {
-    if (!session) return { sessionId: (await host.sessions.start({ prompt, directory: query.get('directory') })).sessionId }
-    await host.sessions.send(session, prompt)
-    return { sessionId: session }
+    const language = await findVoice().then((voice) => voice.language, () => null)   // a phrase is sent even without a voice
+    const text = language ? withVoiceNote(prompt, languageName(language)) : prompt
+    if (session) await host.sessions.send(session, text)
+    const sessionId = session ?? (await host.sessions.start({ prompt: text, directory: query.get('directory') })).sessionId
+    if (language) voiced.add(sessionId)
+    return { sessionId }
   }
   try {
     return await once(query.get('key'), send)
@@ -180,7 +184,8 @@ async function handle(request) {
       // Starts the voice while the summary is being made. It takes memory, so not when nobody listens.
       if (Date.now() - pageSeen < PAGE_GONE_MS) void findVoice().catch(() => {})
       turns.delete(event.session.id)
-      turns.set(event.session.id, { id: event.id, content })
+      turns.set(event.session.id, { id: event.id, content, voiced: voiced.has(event.session.id) })
+      if (event.type === 'turn-finished' || event.type === 'turn-failed') voiced.delete(event.session.id)
       if (turns.size > 50) turns.delete(turns.keys().next().value)
       await host.emit('turn', { sessionId: event.session.id, type: event.type }).catch((error) => console.error('emit:', error.message))
       return { ok: true }

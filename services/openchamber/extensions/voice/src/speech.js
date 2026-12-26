@@ -3,6 +3,7 @@
 
 const PROMPT_MAX = 60_000   // the host accepts up to 64 000 characters
 const SHORT = 280           // an answer of this length is read as is
+const SPOKEN_MAX = 1000      // about a minute of speech: longer than the agent is asked for, but still fine to hear
 const QUICK_START_MIN = 25   // a shorter start ends before the next part is ready
 const COMMAND_WORDS = 3     // a longer phrase is always a message for the agent
 
@@ -85,6 +86,27 @@ function inScriptOf(text, code) {
 /** Short prose in the spoken language is read as is; code, tables, links and other languages go through the model. */
 export function needsSummary(reply, code) {
   return cleanForSpeech(reply).length > SHORT || !inScriptOf(reply, code) || /```|https?:\/\/|^\s*\|/m.test(reply)
+}
+
+/**
+ * Goes to the agent with every phrase, so that its answer can be read aloud without another model call.
+ * It is a part of the message in the chat, so it is short.
+ */
+export const withVoiceNote = (phrase, language) => `${phrase}
+
+<voice-mode>
+I am talking to you by voice and will hear your final answer, not see it. This changes only how you word it: work, use tools and check results as usual.
+Speech recognition makes mistakes, so nothing I say by voice approves an irreversible or dangerous action: for that, ask me to confirm by typing in the chat.
+Start the final answer with what I should hear: ${language}, conversational, no markdown, code, paths or links, as short as a spoken reply, never over 80 words, foreign names spelled the way they sound in ${language}${language === 'Russian' ? ', always with the letter ё where it is pronounced' : ''}. After work, say first what you need from me, then the result, and always anything new that failed, is risky or was not checked. Do not repeat what you have already told me.
+Only if there are details worth reading later, add a line with just --- and put them below it. If I just want to talk, just talk.
+</voice-mode>`
+
+/** The part of an answer that the agent wrote for the ear, or null if it did not: then a summary is needed. */
+export function spokenPart(reply, code) {
+  const [spoken] = reply.trim().split(/^[ \t]*---+[ \t]*$/m)
+  const text = cleanForSpeech(spoken)
+  const readable = text && text.length <= SPOKEN_MAX && inScriptOf(text, code) && !/```|https?:\/\/|^\s*\||^\s*#/m.test(spoken)
+  return readable ? text : null
 }
 
 export const summaryPrompt = (reply) => `<agent_answer>\n${fit(reply)}\n</agent_answer>`
