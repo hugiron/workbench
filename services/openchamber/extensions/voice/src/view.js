@@ -6,7 +6,7 @@
  * Motion: calm - breathes, level - follows the sound, spin - a running arc, orbit - a slow circling dot, call - a spreading ring
  * `clock` shows how long the state lasts.
  */
-export function view({ state, step, hasSession, agentBusy, queued }) {
+export function view({ state, step, hasSession, place, agentBusy, queued }) {
   switch (state) {
     case 'opening': return { tone: 'red', icon: 'mic', motion: 'spin', title: 'Starting', hint: 'Allow the microphone' }
     case 'recording': return { tone: 'red', icon: 'mic', motion: 'level', title: 'Listening', hint: 'Tap to send', clock: true }
@@ -14,10 +14,10 @@ export function view({ state, step, hasSession, agentBusy, queued }) {
     case 'speaking': return { tone: 'green', icon: 'wave', motion: 'level', title: 'Speaking', hint: 'Tap to reply' }
     case 'blocked': return { tone: 'amber', icon: 'play', motion: 'call', title: 'Listen', hint: 'Tap to play the answer' }
   }
-  if (!hasSession) return { tone: 'gray', icon: 'chat', motion: 'none', title: 'No chat', hint: 'Open a chat first' }
-  if (agentBusy) return { tone: 'violet', icon: 'agent', motion: 'orbit', title: 'Working', hint: queued ? 'Your phrase is saved' : 'Tap to speak', clock: true }
+  if (!hasSession && !place) return { tone: 'gray', icon: 'chat', motion: 'none', title: 'New chat', hint: 'Choose a project' }
   if (queued) return { tone: 'amber', icon: 'send', motion: 'call', title: 'Send', hint: 'Tap to send your phrase' }
-  return { tone: 'blue', icon: 'mic', motion: 'calm', title: 'Tap to speak', hint: '' }
+  if (agentBusy) return { tone: 'violet', icon: 'agent', motion: 'orbit', title: 'Working', hint: 'Tap to speak', clock: true }
+  return { tone: 'blue', icon: 'mic', motion: 'calm', title: 'Tap to speak', hint: hasSession ? '' : `New chat: ${place}` }
 }
 
 /** Steps of the busy state. A tap cannot interrupt a final one. */
@@ -46,6 +46,7 @@ const ICONS = {
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   trash: '<path d="M4 7h16M9.5 7V4h5v3M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5"/>',
   repeat: '<path d="M4 12a8 8 0 1 0 2.7-6L4 8.5M4 3.5v5h5"/>',
+  folder: '<path d="M3.5 6h6l2 2.5h9V19h-17z"/>',
   more: '<path d="M4 6h16M4 12h10M4 18h6M18 14v7M14.5 17.5h7"/>',
 }
 

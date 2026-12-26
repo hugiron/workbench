@@ -23,14 +23,14 @@
   #text[data-tone=error] { color: var(--danger); }
   #timing { flex: none; color: var(--muted); font-size: 15px; text-align: center; }
   #timing:empty { display: none; }
-  #more { display: flex; gap: 16px; min-height: 88px; }
-  #more button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 14px; border-radius: 24px; font-size: 26px; }
+  #more { display: flex; flex-wrap: wrap; max-height: 45%; overflow-y: auto; gap: 16px; min-height: 88px; }
+  #more button { flex: 1; min-width: 220px; min-height: 88px; display: flex; align-items: center; justify-content: center; gap: 14px; border-radius: 24px; font-size: 26px; }
   #more svg { width: 32px; height: 32px; flex: none; }
   #more [data-kind=danger] { background: var(--danger-bg); color: var(--danger); }
   #more [data-kind=sound] { background: var(--sound-bg); color: var(--sound); }
   #more [data-kind=more] { background: var(--more-bg); color: var(--more); }
 
-  @media (max-height: 520px) { body { padding: 12px; gap: 8px; font-size: 18px; } #text { height: 1.4em; } #more { min-height: 60px; } }
+  @media (max-height: 520px) { body { padding: 12px; gap: 8px; font-size: 18px; } #text { height: 1.4em; } #more, #more button { min-height: 60px; } }
 
   /* orb:start (also used by the state preview) */
   .orb { position: relative; aspect-ratio: 1; padding: 0; border-radius: 50%; background: var(--tone); color: #fff; container-type: inline-size;

@@ -25,10 +25,11 @@
         "mobile": true
       },
       "capabilities": [
-        "prompt",
         "model",
-        "microphone"
+        "microphone",
+        "sessions"
       ],
+      "sessionControl": {},
       "service": {
         "entry": "service/main.js",
         "runtime": "host"

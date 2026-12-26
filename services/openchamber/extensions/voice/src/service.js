@@ -4,9 +4,10 @@ import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createOnce } from './once.js'
 import { splitForSpeech } from './speech.js'
 import { createTera } from './tera.js'
-import { createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
+import { ServiceHostError, createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
 
 const OPENCHAMBER = 'http://127.0.0.1:3000'   // OpenChamber does not tell its services another port
 const CHUNK = 32_000
@@ -19,6 +20,7 @@ const TERA_VOICES = { 'tera-ru-male': 'ru_m5', 'tera-ru-female': 'ru_f1' }
 const token = process.env.OPENCHAMBER_SERVICE_TOKEN
 const host = createServiceHost({ env: process.env })
 const tera = createTera(process.env.OPENCHAMBER_SERVICE_DATA_DIR)
+const once = createOnce()
 let pageSeen = 0          // when the page last asked for the voice
 const turns = new Map()   // session id → the last event with its content
 
@@ -129,6 +131,22 @@ async function speak(text, spellsYo) {
   throw new Failure(error ?? 'Speech synthesis failed.')
 }
 
+/** Starts a chat with the phrase, or sends the phrase to a chat, also to one where the agent is working. */
+async function deliver(query, prompt) {
+  const session = query.get('session')
+  const send = async () => {
+    if (!session) return { sessionId: (await host.sessions.start({ prompt, directory: query.get('directory') })).sessionId }
+    await host.sessions.send(session, prompt)
+    return { sessionId: session }
+  }
+  try {
+    return await once(query.get('key'), send)
+  } catch (error) {
+    if (error instanceof ServiceHostError) throw new Failure(error.message)
+    throw error
+  }
+}
+
 /** Keeps the durations of the last answers, to see what is slow in a car or on a phone, where the page has no console. */
 let timings = Promise.resolve()
 function saveTiming(body) {
@@ -164,7 +182,7 @@ async function handle(request) {
       turns.delete(event.session.id)
       turns.set(event.session.id, { id: event.id, content })
       if (turns.size > 50) turns.delete(turns.keys().next().value)
-      await host.emit('turn', { sessionId: event.session.id }).catch((error) => console.error('emit:', error.message))
+      await host.emit('turn', { sessionId: event.session.id, type: event.type }).catch((error) => console.error('emit:', error.message))
       return { ok: true }
     }
     case 'GET /turn':
@@ -176,6 +194,8 @@ async function handle(request) {
       return findRecognition()
     case 'POST /transcribe':
       return { text: await transcribe(await readBody(request)) }
+    case 'POST /prompt':
+      return deliver(url.searchParams, (await readBody(request)).toString())
     case 'POST /speak':
       return speak((await readBody(request)).toString(), url.searchParams.get('yo') === '1')
     case 'POST /timing':
