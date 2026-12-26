@@ -52,6 +52,12 @@ function runCommand(command, args, env) {
   })
 }
 
+export async function installedVersion(assets) {
+  const pins = createHash('sha256').update(UV_VERSION)
+  for (const name of ['model.json', 'pyproject.toml', 'uv.lock']) pins.update(await readFile(join(assets, name)))
+  return pins.digest('hex')
+}
+
 export function createTera(dataDir, assets = fileURLToPath(new URL('../tts/', import.meta.url))) {
   const root = join(dataDir, 'tera')
   const venv = join(root, 'venv')
@@ -62,13 +68,13 @@ export function createTera(dataDir, assets = fileURLToPath(new URL('../tts/', im
   let total = 1
   let worker = null
 
+  const marker = join(root, 'installed')
+  const isInstalled = async (version) => await readFile(marker, 'utf8').catch(() => '') === version
+
   async function install() {
     const model = JSON.parse(await readFile(join(assets, 'model.json'), 'utf8'))
-    const pins = createHash('sha256').update(UV_VERSION).update(model.url)
-    for (const name of ['model.json', 'pyproject.toml', 'uv.lock']) pins.update(await readFile(join(assets, name)))
-    const version = pins.digest('hex')
-    const marker = join(root, 'installed')
-    if (await readFile(marker, 'utf8').catch(() => '') === version) return
+    const version = await installedVersion(assets)
+    if (await isInstalled(version)) return
 
     const build = UV_BUILDS[process.arch]
     if (process.platform !== 'linux' || !build) throw new Error(`This voice does not support ${process.platform} ${process.arch}`)
@@ -96,7 +102,8 @@ export function createTera(dataDir, assets = fileURLToPath(new URL('../tts/', im
   const modelDir = (model) => join(root, `model-${createHash('sha256').update(model.url).digest('hex').slice(0, 12)}`)
 
   /** Starts the installation if it is needed. Returns null when the voice can be used. */
-  function prepare() {
+  async function prepare() {
+    ready ||= await isInstalled(await installedVersion(assets))
     if (ready) return null
     if (!installing && !(failure && Date.now() - failure.at < RETRY_MS)) {
       failure = null

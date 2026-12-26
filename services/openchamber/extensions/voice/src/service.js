@@ -72,7 +72,7 @@ async function findOpenChamberVoice() {
 async function findVoice() {
   const { voice } = await host.readSettings()
   if (!Object.hasOwn(TERA_VOICES, voice ?? '')) return findOpenChamberVoice()
-  const preparing = tera.prepare()
+  const preparing = await tera.prepare()
   if (!preparing) {
     void tera.warm()
     return { teraVoice: TERA_VOICES[voice], language: 'ru' }
