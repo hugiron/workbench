@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readAnswers } from './answers.js'
 import { createOnce } from './once.js'
 import { languageName, splitForSpeech, withVoiceNote } from './speech.js'
 import { createTera } from './tera.js'
@@ -21,9 +22,8 @@ const token = process.env.OPENCHAMBER_SERVICE_TOKEN
 const host = createServiceHost({ env: process.env })
 const tera = createTera(process.env.OPENCHAMBER_SERVICE_DATA_DIR)
 const once = createOnce()
-const voiced = new Set()   // sessions whose running turn has a phrase from this page: the agent was asked to answer for the ear
 let pageSeen = 0          // when the page last asked for the voice
-const turns = new Map()   // session id → the last event with its content
+const events = new Map()   // session id → its last event: { id, at, content }
 
 const PAGE_GONE_MS = 10 * 60_000   // the open page asks more often than this
 const TIMINGS_MAX = 200
@@ -140,7 +140,6 @@ async function deliver(query, prompt) {
     const text = language ? withVoiceNote(prompt, languageName(language)) : prompt
     if (session) await host.sessions.send(session, text)
     const sessionId = session ?? (await host.sessions.start({ prompt: text, ...(query.get('project') ? { projectId: query.get('project') } : { directory: query.get('directory') }) })).sessionId
-    if (language) voiced.add(sessionId)
     return { sessionId }
   }
   try {
@@ -149,6 +148,27 @@ async function deliver(query, prompt) {
     if (error instanceof ServiceHostError) throw new Failure(error.message)
     throw error
   }
+}
+
+/** A page of the history, the newest messages first. A page with large messages can be refused, then a smaller one is read. */
+async function readMessages(session, cursor, limits = [40, 10, 2]) {
+  const [limit, ...smaller] = limits
+  const query = new URLSearchParams({ limit, ...(cursor && { cursor }) })
+  const response = await fetch(`${process.env.OPENCHAMBER_OPENCODE_URL}/api/session/${encodeURIComponent(session)}/message?${query}`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  if (response.ok) return response.json()
+  if (response.status === 404) return { data: [] }
+  if (response.status === 502 && smaller.length) return readMessages(session, cursor, smaller)
+  throw new Failure(`The answers of the chat could not be read: HTTP ${response.status}`)
+}
+
+/** What the user has to hear from a chat since the given time: the answers, then a question or a failure if the agent stopped at it. */
+async function findAnswers(session, since) {
+  const { id, at, content } = events.get(session) ?? {}
+  const items = await readAnswers((cursor) => readMessages(session, cursor), since)
+  if (content && content.type !== 'turn-finished' && at > since) items.push({ id, at, asks: [], notice: content })
+  return { title: content?.sessionTitle, items }
 }
 
 /** Keeps the durations of the last answers, to see what is slow in a car or on a phone, where the page has no console. */
@@ -183,15 +203,16 @@ async function handle(request) {
       if (event.session.parentId) return { ok: true }   // a subagent
       // Starts the voice while the summary is being made. It takes memory, so not when nobody listens.
       if (Date.now() - pageSeen < PAGE_GONE_MS) void findVoice().catch(() => {})
-      turns.delete(event.session.id)
-      turns.set(event.session.id, { id: event.id, content, voiced: voiced.has(event.session.id) })
-      if (event.type === 'turn-finished' || event.type === 'turn-failed') voiced.delete(event.session.id)
-      if (turns.size > 50) turns.delete(turns.keys().next().value)
+      events.delete(event.session.id)
+      events.set(event.session.id, { id: event.id, at: event.at, content })
+      if (events.size > 50) events.delete(events.keys().next().value)
       await host.emit('turn', { sessionId: event.session.id, type: event.type }).catch((error) => console.error('emit:', error.message))
       return { ok: true }
     }
-    case 'GET /turn':
-      return turns.get(url.searchParams.get('session')) ?? null
+    case 'GET /clock':
+      return { now: Date.now() }
+    case 'GET /answers':
+      return findAnswers(url.searchParams.get('session'), Number(url.searchParams.get('since')))
     case 'GET /status':
       return host.sessions.status(url.searchParams.get('session')).catch((error) => {
         if (error instanceof ServiceHostError && error.status === 404) return { status: 'gone' }

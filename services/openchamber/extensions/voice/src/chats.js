@@ -2,11 +2,12 @@
 
 export const isRunning = (record) => record?.activity === 'running' || record?.activity === 'retrying'
 
-/** What a chat needs, in a few words, and how to color it. `unheard` holds the chats with an answer that was not spoken. */
+/** What a chat needs, in a few words, and how to color it. `unheard` is a map from the id of a chat to the number of its answers that were not heard. */
 export function chatStatus(record, unheard) {
   if (record.activity === 'waiting-permission' || record.activity === 'waiting-question') return { text: 'Waits for you', tone: 'amber' }
+  const answers = unheard.get(record.id)
+  if (answers) return { text: `${answers === 1 ? 'New answer' : `${answers} new answers`}${isRunning(record) ? ', working' : ''}`, tone: 'green' }
   if (isRunning(record)) return { text: 'Working', tone: 'violet' }
-  if (unheard.has(record.id)) return { text: 'New answer', tone: 'green' }
   return { text: 'Ready', tone: 'gray' }
 }
 

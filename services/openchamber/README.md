@@ -53,8 +53,8 @@ after you stop recording, not while you speak. The keyboard shortcut is **Voice 
 
 ## 3. Voice mode
 
-Talk to the agent without a keyboard: **Voice** in the **Pages** section of the sidebar is one large button. It sends what you say to
-the chat you opened last and speaks a short summary of the answer. The extension is installed and approved by `just run`.
+Talk to the agents without a keyboard: **Voice** in the **Pages** section of the sidebar has one large button, the chats that are in
+work next to it, and speaks the answers. The extension is installed and approved by `just run`.
 
 1. In **Settings → Extensions → Voice**, choose **Voice of the answers**. The answers are spoken in the language of the voice:
 
@@ -63,14 +63,25 @@ the chat you opened last and speaks a short summary of the answer. The extension
    | **TeraTTSv2**, male or female | recommended for Russian, the only language it speaks; about 1.3 GB on disk, 2.3 GB of memory while in use |
    | The voice installed in **Settings → Voice** | for other languages: download a voice there first |
 
-2. Open a chat, then **Voice**. The first time it downloads the chosen voice and, if you skipped step 2, the speech recognition
+2. Open **Voice**. The first time it downloads the chosen voice and, if you skipped step 2, the speech recognition
    model. The progress is shown under the button.
-3. Tap the button, allow the microphone and speak. Tap again to send.
+3. Choose a project and a chat, or **New chat**. Tap the name of the project to see the other projects.
+4. Tap the button, allow the microphone and speak. Tap again to send. You can speak while the agent works, and go to another chat.
 
-Speech is recognized and synthesized on the server. The summaries are written by the Small Model, so your answers also go to its
-provider. Permission requests and questions of the agent are read aloud, but you answer them on the screen.
+How the answers are played:
 
-**Check:** say a phrase and send it. The button shows **Working** while the agent works, then you hear the answer.
+- In the chat on the screen they play by themselves, one after another. The arrows switch between them.
+- An answer heard to the end is gone from Voice. An interrupted one stays: play it with **Play** or the arrows.
+- In another chat they wait: the chat turns green in the list, and its answer plays when you tap the chat.
+- Phrases sent while the agent is busy with one step can get one common answer.
+
+Speech is recognized and synthesized on the server. Voice adds a short note to each phrase that asks the agent to begin its answer
+with a part for the ear. The Small Model is used only when there is no such part, for **More**, and to translate questions and errors
+of the agent, so these texts also go to its provider. Permission requests and questions are read aloud, but you answer them in the
+chat: **Open chat**. To find the answers, Voice has read-only access to all chats.
+
+**Check:** say a phrase and send it. The button shows **Working** while the agent works, then you hear the answer. Send two phrases one
+after another: you hear the answers in turn.
 
 If you remove the extension, `just run` does not bring it back. To add it again, use the folder `/opt/workbench/extensions/voice` in
 **Settings → Extensions**.

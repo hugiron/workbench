@@ -18,6 +18,6 @@ test('only the last chats are kept', () => {
 
 test('remembered chats are offered with their state, like the chats of a project', () => {
   const chats = [{ id: 'a', title: 'A', usedAt: 1, status: 'busy' }, { id: 'b', title: 'B', usedAt: 2, status: 'waiting' }, { id: 'c', title: 'C', usedAt: 3 }]
-  const listed = chatsInWork(asSnapshot(chats).sessions, new Set())
-  expect(listed.map((chat) => [chat.id, chatStatus(chat, new Set()).text])).toEqual([['b', 'Waits for you'], ['a', 'Working'], ['c', 'Ready']])
+  const listed = chatsInWork(asSnapshot(chats).sessions, new Map())
+  expect(listed.map((chat) => [chat.id, chatStatus(chat, new Map()).text])).toEqual([['b', 'Waits for you'], ['a', 'Working'], ['c', 'Ready']])
 })

@@ -44,7 +44,7 @@ test('a phrase that was not sent can be sent while the agent works', () => {
 })
 
 test('every icon is drawn', () => {
-  for (const name of [...Object.values(SCREENS).map((screen) => view(screen).icon), ...Object.values(STEPS).map((step) => step.icon), 'close', 'stop', 'trash', 'repeat', 'more', 'folder', 'chevron', 'open', 'plus']) {
+  for (const name of [...Object.values(SCREENS).map((screen) => view(screen).icon), ...Object.values(STEPS).map((step) => step.icon), 'close', 'stop', 'trash', 'left', 'right', 'more', 'folder', 'chevron', 'open', 'plus']) {
     expect(icon(name)).toMatch(/^<svg.*<(path|rect)/)
   }
 })

@@ -32,7 +32,10 @@
       "sessionControl": {},
       "service": {
         "entry": "service/main.js",
-        "runtime": "host"
+        "runtime": "host",
+        "provides": [
+          "opencode"
+        ]
       },
       "sessionEvents": {
         "events": [

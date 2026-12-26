@@ -3,6 +3,7 @@ import { RATE, loudness, toPcm16 } from './audio.js'
 import { isRunning, titleOf } from './chats.js'
 import { NO_PROJECT, asSnapshot, remember } from './loose.js'
 import { newChatPlace, ownerOf } from './place.js'
+import { around, mergeAnswers, nextNew } from './queue.js'
 import { createRail } from './rail.js'
 import { speakInParts } from './speaker.js'
 import * as speech from './speech.js'
@@ -12,6 +13,8 @@ import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
 const RECORD_MAX_MS = 5 * 60_000
 const KEEP_VOICE_MS = 4 * 60_000   // OpenChamber stops the service, and the voice with it, after ten minutes without requests
 const LOOSE_REFRESH_MS = 10_000
+const PAUSE_MS = 500          // between two answers
+const POLL_MS = 2000
 const WATCHED_MAX = 30   // projects; OpenChamber allows 32 subscriptions
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
@@ -26,7 +29,13 @@ let projects = []
 let worktrees = []
 const snapshots = new Map()   // project id → its chats, kept up to date by OpenChamber
 let loose = []                // chats without a project, see loose.js
-const unheard = new Set()     // chats with an answer that came while another chat was in use
+let unheard = new Map()       // chat id → number of answers not heard to the end
+const queues = new Map()      // chat id → those answers: { id, asks, reply, voiced } or { id, asks, notice }, see queue.js
+const unread = new Set()      // chats whose answers could not be read
+const heard = new Set()       // ids of the answers heard to the end: they are gone from this page
+const spokenTo = new Set()    // chats that got a phrase from this page
+const several = new Set()     // chats that got a phrase while the agent worked: nobody tells when the first answer is ready
+let current = null            // the answer on the screen: it plays or was interrupted
 let state = 'idle'      // idle | opening | recording | busy | speaking | blocked
 let step = null         // one of STEPS in the busy state
 let since = 0           // when the screen began to show the present state
@@ -36,11 +45,8 @@ let recording = null
 let playing = null
 let queued = null       // { text, key } of a phrase that was not sent
 let sending = false     // the answer can come before the page knows the chat it has just started
-const early = new Map() // session id → type of an event that came meanwhile
-let waitingTurn = false // an answer came while the user was speaking
-let last = null         // { reply, spoken } of the last answer
+const ended = new Set() // chats whose turn ended meanwhile
 const timing = createTiming()   // from the end of a phrase to the first sound of the answer
-let announcing = null   // the chat whose answer is being prepared to be spoken
 let run = 0             // a new action makes older asynchronous work stop
 
 const MESSAGES = {
@@ -111,16 +117,29 @@ function render() {
     setLevel(0)
   }
   tick()
+  unheard = new Map([...[...unread].map((id) => [id, 1]), ...[...queues].filter(([, { length }]) => length).map(([id, { length }]) => [id, length])])
+  renderAnswers()
   renderButtons()
   const dialog = chat()?.title ?? 'New chat'
   byId('project').textContent = byId('place').textContent = project()?.name ?? ''
   byId('dialog').textContent = byId('current').textContent = dialog
   byId('open').hidden = !chat()
   byId('open').disabled = byId('context').disabled = byId('rail').inert = isLocked()
-  const answers = [...unheard].filter((id) => record(id)?.inWork).length
+  const answers = [...unheard.keys()].filter((id) => id !== chat()?.id && record(id)?.inWork).length
   byId('answers').textContent = answers ? `${answers} new` : ''
   rail.follow(project()?.projectId ?? null)
   rail.update()
+}
+
+/** The arrows, the place in the queue and the phrases that are answered. */
+function renderAnswers() {
+  const list = queue()
+  const { at, previous, next } = around(list, current)
+  byId('stage').dataset.arrows = String(!isLocked() && Boolean(previous || next))
+  byId('previous').disabled = !previous
+  byId('next').disabled = !next
+  byId('count').textContent = current && list.length > 1 && !isLocked() ? `${at + 1} of ${list.length}` : ''
+  byId('asks').textContent = current && !isLocked() ? current.asks.map((text) => `“${text}”`).join(' ') : ''
 }
 
 /** The clock and the warning are what tells a long step from a stuck one. */
@@ -141,10 +160,11 @@ function setLevel(level, bars) {
 let shownButtons = ''
 function renderButtons() {
   const buttons = []
+  const more = current?.reply && !telling ? [['More', 'more', '', () => playAnswer(current, details)]] : []
   if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
-  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything])
-  else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(''); render() }])
-  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', '', repeat], ['More', 'more', '', details])
+  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything], ...more)
+  else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(current?.text ?? ''); render() }])
+  else if (state === 'idle' && current) buttons.push(['Play', 'play', '', () => playAnswer(current)], ...more)
   const next = buttons.map(([text]) => text).join()
   if (next === shownButtons) return
   shownButtons = next
@@ -183,6 +203,15 @@ setInterval(() => { if (rail.shownId === NO_PROJECT.id) void refreshLoose() }, L
 byId('rail').addEventListener('click', unlock)
 byId('context').onclick = () => { unlock(); rail.open() }
 for (const element of document.querySelectorAll('.chevron')) element.innerHTML = icon('chevron')
+for (const [id, image, side] of [['previous', 'left', 'previous'], ['next', 'right', 'next']]) {
+  byId(id).innerHTML = icon(image)
+  byId(id).onclick = () => {
+    unlock()
+    timing.cancel()
+    const answer = around(queue(), current)[side]
+    if (answer) void playAnswer(answer)
+  }
+}
 byId('open').innerHTML = `${icon('open')}Open chat`
 byId('open').onclick = () => { host.openSession(chat().id).catch(fail) }
 
@@ -205,24 +234,24 @@ async function refreshLoose() {
 }
 
 function use(next) {
-  if (announcing) unheard.add(announcing)
   if (!picked && opened && project().projectId === NO_PROJECT.id) rememberLoose(opened)   // to be able to come back
   run++
   stopPlaying()
   picked = next
-  forgetAnswer()
+  current = null
+  timing.cancel()
   if (queued) queued = { ...queued, key: crypto.randomUUID() }   // the phrase was kept, now it goes to another chat
   show(queued ? `“${queued.text}”` : '')
   set('idle')
-  if (unheard.has(chat()?.id)) void announce()
+  void enter()
 }
 
-/** What was said in one chat must not be repeated in another. */
-function forgetAnswer() {
-  announcing = null
-  last = null
-  waitingTurn = false
-  timing.cancel()
+/** An answer that waits in a chat plays as soon as the user comes to it, the oldest first. */
+async function enter() {
+  const id = chat()?.id
+  if (unread.has(id)) await readChat(id).catch((error) => console.error('answers:', error))
+  const [first] = queue()
+  if (first && id === chat()?.id && state === 'idle') void playAnswer(first)
 }
 
 // ---- service
@@ -256,18 +285,16 @@ function stopEverything() {
   run++
   timing.cancel()
   stopPlaying()
-  set('idle')
+  showIdle()
 }
 
-async function say(text, language, note) {
-  const mine = ++run
-  stopPlaying()
+/** Ends when the whole text was heard. */
+async function say({ text, note }, language, mine) {
   show(note ? `${note}\n${text}` : text)
   set('busy', STEPS.voice)
   const parts = speech.splitForSpeech(text, language, { quickStart: true })
-  try {
-    if (!parts.length) throw new Error('There is nothing to say.')
-    await speakInParts(parts, {
+  if (!parts.length) throw new Error('There is nothing to say.')
+  await speakInParts(parts, {
       active: () => mine === run,
       synthesize: async (part) => {
         const query = { yo: speech.spellsYo(text) ? '1' : '0' }
@@ -277,12 +304,6 @@ async function say(text, language, note) {
       },
       play: (buffer) => play(buffer, mine),
     })
-    if (mine === run) set('idle')
-  } catch (error) {
-    if (mine !== run) return
-    stopPlaying()
-    fail(error)
-  }
 }
 
 /** Ends when the sound was heard. After an interruption it may never end, and nobody waits for it then. */
@@ -307,7 +328,6 @@ async function play(buffer, mine) {
     }
   })
   playing.start()
-  announcing = null
   set('speaking')
   followSound(playing, analyser)
   reportTiming()
@@ -338,45 +358,116 @@ function followSound(source, analyser) {
 
 // ---- answers of the agent
 
-async function announce() {
-  waitingTurn = false
-  const mine = ++run
-  announcing = chat().id
-  unheard.delete(announcing)
+const queue = () => queues.get(chat()?.id) ?? []
+
+/** Answers from before the page was opened are not read aloud. By the clock of the server: the device can have another time. */
+const openedAt = service('/clock', { method: 'GET' }).then(({ now }) => now, () => Date.now())
+
+async function readChat(id) {
+  const { title, items } = await service('/answers', { method: 'GET', query: { session: id, since: String(await openedAt) } })
+  unread.delete(id)
+  queues.set(id, mergeAnswers(queues.get(id) ?? [], items, { heard, current }))
+  if (title && picked?.chat?.id === id) picked.chat.title = title
+  if (title && loose.some((entry) => entry.id === id)) rememberLoose({ id, title })
+  render()
+}
+
+async function onTurn(id) {
   try {
-    const turn = await service('/turn', { method: 'GET', query: { session: chat().id } })
-    if (mine !== run || !turn?.content) return
-    const { sessionTitle } = turn.content
-    if (sessionTitle && picked?.chat) picked.chat.title = sessionTitle
-    if (sessionTitle && loose.some(({ id }) => id === chat().id)) rememberLoose({ id: chat().id, title: sessionTitle })
+    await readChat(id)
+  } catch (error) {
+    unread.add(id)
+    if (id === chat()?.id && state === 'idle') fail(error)
+    else render()
+    return
+  }
+  if (id === chat()?.id) playNew()
+}
+
+/** Plays an answer that has not sounded yet, unless the user is busy with something else. */
+function playNew(from = around(queue(), current).at) {
+  const answer = nextNew(queue(), from)
+  if (!answer || state !== 'idle') return false
+  timing.mark('Agent')
+  void playAnswer(answer)
+  return true
+}
+
+let telling = false   // the details are being told, not the answer
+
+/** An answer heard to the end is gone, an interrupted one stays. `words` returns what to say about it: { text, note }. */
+async function playAnswer(answer, words = spoken) {
+  const mine = ++run
+  const { id } = chat()
+  stopPlaying()
+  current = answer
+  current.started = true
+  telling = words === details
+  show(answer.text ?? '')
+  set('busy', telling ? STEPS.details : STEPS.voice)
+  try {
     const { language } = await service('/voice', { method: 'GET' })
     if (mine !== run) return
-    if (turn.content.type !== 'turn-finished') {
-      const notice = speech.describeEvent(turn.content)
-      show(notice)
-      set('busy', STEPS.voice)
-      const text = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(notice))
-      timing.mark('Translation')
-      return void (mine === run && await say(text ?? notice, language))
-    }
-    const { reply } = turn.content
-    if (!reply.trim()) return
-    let spoken = turn.voiced ? speech.spokenPart(reply, language) : null
-    let note
-    if (!spoken && !speech.needsSummary(reply, language)) spoken = speech.cleanForSpeech(reply)
-    if (!spoken) {
-      set('busy', STEPS.summarize)
-      const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
-      if (mine !== run) return
-      timing.mark('Summary')
-      spoken = summary ?? speech.fallbackSpeech(reply)
-      if (!summary) note = NO_SUMMARY
-    }
-    last = { reply, spoken, language }
-    await say(spoken, language, note)
+    const said = await words(answer, language, mine)
+    if (mine !== run) return
+    await say(said, language, mine)
   } catch (error) {
-    if (mine === run) fail(error)
+    if (mine !== run) return
+    stopPlaying()
+    return fail(error)
   }
+  if (mine !== run) return
+  heard.add(answer.id)
+  const { at } = around(queue(), answer)
+  const rest = queue().filter((entry) => entry !== answer)
+  queues.set(id, rest)
+  current = null
+  show('')
+  set('idle')
+  if (nextNew(rest)) {
+    await sleep(PAUSE_MS)
+    if (mine !== run) return
+    if (playNew(at)) return
+  }
+  current = queue()[Math.min(at, queue().length - 1)] ?? null
+  showIdle()
+}
+
+/** The phrase that could not be sent or the interrupted answer, without a sound. */
+function showIdle() {
+  telling = false
+  show(queued ? `“${queued.text}”` : current?.text ?? '')
+  set('idle')
+}
+
+/** What to say about an answer. It is prepared once: an interrupted answer can be played again. */
+async function spoken(answer, language, mine) {
+  if (answer.said?.language === language) return answer.said
+  const said = await prepare(answer, language, mine)
+  answer.said = { ...said, language }
+  answer.text = said.text
+  return said
+}
+
+async function prepare({ reply, voiced, notice }, language, mine) {
+  if (notice) {
+    const text = speech.describeEvent(notice)
+    show(text)
+    const translated = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(text))
+    if (mine === run) timing.mark('Translation')
+    return { text: translated ?? text }
+  }
+  const ready = (voiced && speech.spokenPart(reply, language)) || (!speech.needsSummary(reply, language) && speech.cleanForSpeech(reply))
+  if (ready) return { text: ready }
+  set('busy', STEPS.summarize)
+  const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
+  if (mine === run) timing.mark('Summary')
+  return summary ? { text: summary } : { text: speech.fallbackSpeech(reply), note: NO_SUMMARY }
+}
+
+async function details({ reply, text = '' }, language) {
+  const more = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, text))
+  return more ? { text: more } : { text: speech.fallbackSpeech(reply), note: NO_SUMMARY }
 }
 
 async function ask(system, prompt) {
@@ -386,31 +477,6 @@ async function ask(system, prompt) {
   } catch (error) {
     console.error('small model:', error)
     return null
-  }
-}
-
-function nothingYet() {
-  show('There is no answer to repeat yet.')
-  set('idle')
-}
-
-function repeat() {
-  timing.cancel()
-  return last ? say(last.spoken, last.language) : nothingYet()
-}
-
-async function details() {
-  timing.cancel()
-  if (!last) return nothingYet()
-  const { reply, spoken, language } = last
-  const mine = ++run
-  stopPlaying()
-  set('busy', STEPS.details)
-  try {
-    const text = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, spoken))
-    if (mine === run) await say(text ?? speech.fallbackSpeech(reply), language, text ? undefined : NO_SUMMARY)
-  } catch (error) {
-    if (mine === run) fail(error)
   }
 }
 
@@ -457,8 +523,8 @@ function cancelRecording() {
   recording?.close()
   recording = null
   run++
-  set('idle')
-  if (waitingTurn) void announce()
+  showIdle()
+  playNew()
 }
 
 async function stopRecording() {
@@ -479,13 +545,7 @@ async function stopRecording() {
       timing.cancel()
       show('Did not hear anything.')
       set('idle')
-      return void (waitingTurn && announce())
-    }
-    if (waitingTurn) timing.cancel()   // the answer that is heard next is not to this phrase
-    // The user has not heard the new answer yet, so the phrase waits for a tap after it
-    if (waitingTurn) {
-      queued = { text, key: crypto.randomUUID() }
-      return void announce()
+      return void playNew()
     }
     await sendPrompt({ text, key: crypto.randomUUID() })
   } catch (error) {
@@ -499,6 +559,7 @@ async function sendPrompt(phrase) {
   show(`“${phrase.text}”`)
   set('busy', STEPS.send)
   sending = true
+  ended.clear()
   try {
     const query = { key: phrase.key, ...(target ? { session: target.id } : place().projectId === NO_PROJECT.id ? { project: NO_PROJECT.id } : { directory: place().directory }) }
     const { sessionId } = await service('/prompt', { bytes: new TextEncoder().encode(phrase.text), responseType: 'bytes', query })
@@ -509,8 +570,11 @@ async function sendPrompt(phrase) {
       picked = { projectId, name, chat: { id: sessionId, title: phrase.text } }
       if (projectId === NO_PROJECT.id) rememberLoose(picked.chat)
     }
-    if (picked) picked.chat.busy = true
+    spokenTo.add(sessionId)
+    if (target?.busy) several.add(sessionId)
+    if (picked) picked.chat.busy = ended.has(sessionId) ? undefined : true
     queued = null
+    current = null
     timing.mark('Sending')
   } catch (error) {
     if (mine !== run) return
@@ -521,12 +585,8 @@ async function sendPrompt(phrase) {
     sending = false
   }
   set('idle')
-  const id = chat()?.id
-  const type = early.get(id)
-  early.delete(id)
-  for (const other of early.keys()) unheard.add(other)
-  early.clear()
-  if (type) onTurn(id, type)
+  if (target?.busy || nextNew(queue())) timing.cancel()   // the answer that is heard next can be to another phrase
+  playNew()
 }
 
 // ---- events
@@ -577,19 +637,37 @@ host.onSession((next) => {
   opened = next
   if (chat()?.id !== before) {
     queued = null
-    forgetAnswer()
-    show(next?.title ?? '')
+    current = null
+    if (!isLocked()) {   // else the phrase that is being said goes to the new chat
+      run++
+      stopPlaying()
+      timing.cancel()
+      show('')
+      state = 'idle'
+      void enter()
+    }
   }
   render()
 })
 host.onServiceEvent(({ topic, data }) => {
   if (topic !== 'turn' || !data) return
-  if (data.sessionId === chat()?.id) onTurn(data.sessionId, data.type)
-  else if (sending) early.set(data.sessionId, data.type)
-  else {
-    unheard.add(data.sessionId)
-    render()
+  const { sessionId: id, type } = data
+  if (type === 'turn-finished' || type === 'turn-failed') {
+    several.delete(id)
+    if (sending) ended.add(id)
+    if (picked?.chat?.id === id) picked.chat.busy = undefined   // from now on OpenChamber knows better
   }
+  void onTurn(id)
+})
+setInterval(() => {
+  const { id, busy } = chat() ?? {}
+  if (several.has(id) && busy && !sending) readChat(id).then(() => { if (id === chat()?.id) playNew() }, (error) => console.error('answers:', error))
+}, POLL_MS)
+/** A hidden page is silent in a car, and events can pass it by. */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  if (state === 'blocked') unblock()
+  for (const id of new Set([...spokenTo, chat()?.id].filter(Boolean))) void onTurn(id)
 })
 
 const watched = new Set()
@@ -608,37 +686,3 @@ function watchChats() {
     })
   }
 }
-
-function onTurn(id, type) {
-  if (picked?.chat?.id === id && (type === 'turn-finished' || type === 'turn-failed')) picked.chat.busy = undefined   // from now on OpenChamber knows better
-  if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
-  else {
-    timing.mark('Agent')
-    void announce()
-  }
-}
-
-/** Shows what is still missing until everything is there. Also starts the service: otherwise the first answer would wait for it. */
-async function watchSetup(waited = false) {
-  const lines = []
-  let failed = false
-  for (const [name, path] of [['Speech recognition', '/recognition'], ['Voice', '/voice']]) {
-    try {
-      const { preparing } = await service(path, { method: 'GET' })
-      if (!preparing) continue
-      failed ||= Boolean(preparing.error)
-      lines.push(preparing.error ? `${name} is not installed: ${preparing.error}` : `Downloading ${name.toLowerCase()}: ${preparing.percent}%`)
-    } catch (error) {
-      failed = true
-      lines.push(explain(error))
-    }
-  }
-  if (state === 'idle' && !queued && !last) {
-    if (lines.length) show([...new Set(lines)].join('\n'), failed ? 'error' : '')
-    else if (waited) show('Everything is installed.')
-  }
-  if (lines.length) setTimeout(() => watchSetup(true), 3000)
-}
-void watchSetup()
-setInterval(() => { service('/voice', { method: 'GET' }).catch((error) => console.error('voice:', error)) }, KEEP_VOICE_MS)
-render()
