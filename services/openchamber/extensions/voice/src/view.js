@@ -14,10 +14,10 @@ export function view({ state, step, hasSession, place, agentBusy, queued }) {
     case 'speaking': return { tone: 'green', icon: 'wave', motion: 'level', title: 'Speaking', hint: 'Tap to reply' }
     case 'blocked': return { tone: 'amber', icon: 'play', motion: 'call', title: 'Listen', hint: 'Tap to play the answer' }
   }
-  if (!hasSession && !place) return { tone: 'gray', icon: 'chat', motion: 'none', title: 'New chat', hint: 'Choose a project' }
+  if (!hasSession && !place) return { tone: 'blue', icon: 'folder', motion: 'calm', title: 'New chat', hint: 'Tap to choose a project' }
   if (queued) return { tone: 'amber', icon: 'send', motion: 'call', title: 'Send', hint: 'Tap to send your phrase' }
   if (agentBusy) return { tone: 'violet', icon: 'agent', motion: 'orbit', title: 'Working', hint: 'Tap to speak', clock: true }
-  return { tone: 'blue', icon: 'mic', motion: 'calm', title: 'Tap to speak', hint: hasSession ? '' : `New chat: ${place}` }
+  return { tone: 'blue', icon: 'mic', motion: 'calm', title: 'Tap to speak', hint: hasSession ? '' : 'Starts a new chat' }
 }
 
 /** Steps of the busy state. A tap cannot interrupt a final one. */
@@ -47,6 +47,8 @@ const ICONS = {
   trash: '<path d="M4 7h16M9.5 7V4h5v3M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5"/>',
   repeat: '<path d="M4 12a8 8 0 1 0 2.7-6L4 8.5M4 3.5v5h5"/>',
   folder: '<path d="M3.5 6h6l2 2.5h9V19h-17z"/>',
+  back: '<path d="M20 12H4.5M11 5l-7 7 7 7"/>',
+  plus: '<path d="M12 4.5v15M4.5 12h15"/>',
   more: '<path d="M4 6h16M4 12h10M4 18h6M18 14v7M14.5 17.5h7"/>',
 }
 

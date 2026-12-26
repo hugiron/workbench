@@ -1,5 +1,8 @@
 import { connectHost } from '@openchamber/sdk'
 import { RATE, loudness, toPcm16 } from './audio.js'
+import { isRunning } from './chats.js'
+import { createPicker } from './picker.js'
+import { NO_PROJECT, asSnapshot, remember } from './loose.js'
 import { newChatPlace, placeName } from './place.js'
 import { speakInParts } from './speaker.js'
 import * as speech from './speech.js'
@@ -8,6 +11,7 @@ import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
 
 const RECORD_MAX_MS = 5 * 60_000
 const KEEP_VOICE_MS = 4 * 60_000   // OpenChamber stops the service, and the voice with it, after ten minutes without requests
+const WATCHED_MAX = 30   // projects; OpenChamber allows 32 subscriptions
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
 const host = connectHost()
@@ -15,12 +19,13 @@ const byId = (id) => document.getElementById(id)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let opened = null       // the chat that is open in OpenChamber
-let started = null      // the chat started from this page, while none is open in OpenChamber
+let picked = null       // chosen on this page instead: { name, chat: { id, title, busy } } or { name, directory or project } for a new chat
 let directory = null    // the folder chosen in OpenChamber
-let chosen = null       // { directory, name } chosen on this page
-let choosing = false    // the user is changing the project
 let projects = []
 let worktrees = []
+const snapshots = new Map()   // project id → its chats, kept up to date by OpenChamber
+let loose = []                // chats without a project, see loose.js
+const unheard = new Set()     // chats with an answer that came while another chat was in use
 let state = 'idle'      // idle | opening | recording | busy | speaking | blocked
 let step = null         // one of STEPS in the busy state
 let since = 0           // when the screen began to show the present state
@@ -34,6 +39,7 @@ const early = new Map() // session id → type of an event that came meanwhile
 let waitingTurn = false // an answer came while the user was speaking
 let last = null         // { reply, spoken } of the last answer
 const timing = createTiming()   // from the end of a phrase to the first sound of the answer
+let announcing = null   // the chat whose answer is being prepared to be spoken
 let run = 0             // a new action makes older asynchronous work stop
 
 const MESSAGES = {
@@ -47,8 +53,29 @@ const MESSAGES = {
 }
 const explain = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Something went wrong.'
 
-const chat = () => opened ?? started
-const place = () => choosing ? null : newChatPlace({ chosen, directory, projects, worktrees })
+const record = (id) => [...snapshots.values()].flatMap(({ sessions }) => sessions).find((entry) => entry.id === id)
+
+/** The chat in use: { id, title, busy }, or null if the next phrase starts a new one. */
+function chat() {
+  if (!picked) return opened
+  if (!picked.chat) return null
+  const { id, title, busy } = picked.chat
+  const known = record(id)
+  return { id, title: known?.title ?? title, busy: busy ?? isRunning(known) }
+}
+
+/** Where a new chat would start. */
+const place = () => picked && !picked.chat ? picked : newChatPlace({ directory, projects, worktrees })
+
+/** The name of the project in use, or an empty string. */
+function projectName() {
+  if (picked) return picked.name
+  const owner = opened && projects.find(({ id }) => id === record(opened.id)?.projectId)
+  return owner?.name ?? place()?.name ?? (opened ? NO_PROJECT.name : '')
+}
+
+/** Moments when the phrase is on its way to a chat, so the chat must not change. */
+const isLocked = () => state === 'opening' || state === 'recording' || (state === 'busy' && Boolean(step.final))
 
 // ---- screen
 
@@ -82,6 +109,13 @@ function render() {
   }
   tick()
   renderButtons()
+  byId('project').textContent = projectName()
+  byId('dialog').textContent = chat()?.title ?? 'New chat'
+  byId('choose').disabled = byId('open').disabled = isLocked()
+  byId('open').hidden = !chat()
+  const answers = [...unheard].filter((id) => record(id)?.inWork).length
+  byId('answers').textContent = answers || ''
+  picker.update()
 }
 
 /** The clock and the warning are what tells a long step from a stuck one. */
@@ -105,14 +139,7 @@ function renderButtons() {
   if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
   else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything])
   else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(''); render() }])
-  else if (state === 'idle' && !chat()) {
-    const choose = (name, directory) => buttons.push([name, 'folder', 'more', () => { chosen = { directory, name }; choosing = false; render() }])
-    if (!place()) {
-      for (const project of projects) choose(project.name, project.directory)
-      if (directory && !placeName(directory, projects, worktrees)) choose('No project', directory)
-    }
-    else if (projects.length > 1) buttons.push(['Another project', 'folder', 'more', () => { choosing = true; render() }])
-  } else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', 'sound', repeat], ['More details', 'more', 'more', details])
+  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', 'sound', repeat], ['More details', 'more', 'more', details])
   const next = buttons.map(([text]) => text).join()
   if (next === shownButtons) return
   shownButtons = next
@@ -131,6 +158,67 @@ function fail(error) {
   console.error(error)
   show(explain(error), 'error')
   set('idle')
+}
+
+// ---- choice of the chat
+
+const picker = createPicker(byId('picker'), {
+  read: () => ({
+    projects: [...projects, NO_PROJECT],
+    snapshots,
+    unheard,
+    current: chat()?.id,
+  }),
+  onChat: ({ id, title, name }) => { if (id !== chat()?.id) use({ name, chat: { id, title } }) },
+  onNew: ({ id, directory, name }) => use(id === NO_PROJECT.id ? { name, project: id } : { name, directory }),
+})
+byId('choose').innerHTML = `${icon('folder')}Choose project<span id="answers" aria-label="New answers"></span>`
+byId('choose').onclick = () => {
+  unlock()
+  picker.open()
+  void refreshLoose()
+}
+byId('open').innerHTML = `${icon('chat')}Open chat`
+byId('open').onclick = () => { host.openSession(chat().id).catch(fail) }
+
+function setLoose(next) {
+  loose = next
+  snapshots.set(NO_PROJECT.id, asSnapshot(loose))
+  render()
+}
+
+function rememberLoose(entry) {
+  setLoose(remember(loose, entry, Date.now()))
+  host.storage.set('loose', loose.map(({ id, title, usedAt }) => ({ id, title, usedAt }))).catch((error) => console.error('storage:', error))
+}
+
+/** Nobody tells the page about these chats, so it asks. A deleted chat leaves the list. */
+async function refreshLoose() {
+  const states = new Map(await Promise.all(loose.map(async ({ id }) =>
+    [id, await service('/status', { method: 'GET', query: { session: id } }).then(({ status }) => status, () => undefined)])))
+  setLoose(loose.map((entry) => states.has(entry.id) ? { ...entry, status: states.get(entry.id) } : entry).filter(({ status }) => status !== 'gone'))
+}
+
+function use(next) {
+  if (announcing) unheard.add(announcing)
+  if (!picked && opened && projectName() === NO_PROJECT.name) rememberLoose(opened)   // to be able to come back
+  run++
+  stopPlaying()
+  picked = next
+  forgetAnswer()
+  if (queued) queued = { ...queued, key: crypto.randomUUID() }   // the phrase was kept, now it goes to another chat
+  show(queued ? `“${queued.text}”` : '')
+  set('idle')
+  if (unheard.has(chat()?.id)) void announce()
+}
+
+/** What was said in one chat must not be repeated in another. */
+function forgetAnswer() {
+  announcing = null
+  last = null
+  waitingTurn = false
+  timing.cancel()
+  byId('timing').textContent = ''
 }
 
 // ---- service
@@ -215,6 +303,7 @@ async function play(buffer, mine) {
     }
   })
   playing.start()
+  announcing = null
   set('speaking')
   followSound(playing, analyser)
   reportTiming()
@@ -249,9 +338,14 @@ function followSound(source, analyser) {
 async function announce() {
   waitingTurn = false
   const mine = ++run
+  announcing = chat().id
+  unheard.delete(announcing)
   try {
     const turn = await service('/turn', { method: 'GET', query: { session: chat().id } })
     if (mine !== run || !turn?.content) return
+    const { sessionTitle } = turn.content
+    if (sessionTitle && picked?.chat) picked.chat.title = sessionTitle
+    if (sessionTitle && loose.some(({ id }) => id === chat().id)) rememberLoose({ id: chat().id, title: sessionTitle })
     const { language } = await service('/voice', { method: 'GET' })
     if (mine !== run) return
     if (turn.content.type !== 'turn-finished') {
@@ -384,12 +478,7 @@ async function stopRecording() {
       set('idle')
       return void (waitingTurn && announce())
     }
-    const command = speech.mayBeCommand(text) ? speech.parseCommand(await ask(speech.TRANSLATE_SYSTEM, speech.phrasePrompt(text))) : null
-    if (mine !== run) return
-    if (speech.mayBeCommand(text)) timing.mark('Command check')
-    if (command || waitingTurn) timing.cancel()   // not an answer of the agent to this phrase
-    if (command === 'details') return void details()
-    if (command === 'repeat') return void repeat()
+    if (waitingTurn) timing.cancel()   // the answer that is heard next is not to this phrase
     // The user has not heard the new answer yet, so the phrase waits for a tap after it
     if (waitingTurn) {
       queued = { text, key: crypto.randomUUID() }
@@ -408,12 +497,16 @@ async function sendPrompt(phrase) {
   set('busy', STEPS.send)
   sending = true
   try {
-    const query = { key: phrase.key, ...(target ? { session: target.id } : { directory: place().directory }) }
+    const query = { key: phrase.key, ...(target ? { session: target.id } : place().project ? { project: place().project } : { directory: place().directory }) }
     const { sessionId } = await service('/prompt', { bytes: new TextEncoder().encode(phrase.text), responseType: 'bytes', query })
       .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
     if (mine !== run) return
-    if (!target) started = { id: sessionId }
-    if (started?.id === sessionId) started.busy = true
+    if (!target) {
+      const isLoose = place().project === NO_PROJECT.id
+      picked = { name: projectName(), chat: { id: sessionId, title: phrase.text } }
+      if (isLoose) rememberLoose(picked.chat)
+    }
+    if (picked) picked.chat.busy = true
     queued = null
     timing.mark('Sending')
   } catch (error) {
@@ -426,17 +519,20 @@ async function sendPrompt(phrase) {
   }
   set('idle')
   const id = chat()?.id
-  if (early.has(id)) onTurn(id, early.get(id))
+  const type = early.get(id)
+  early.delete(id)
+  for (const other of early.keys()) unheard.add(other)
   early.clear()
+  if (type) onTurn(id, type)
 }
 
 // ---- events
 
 byId('main').onclick = () => {
   unlock()
-  if (!chat() && !place()) return
+  if (state === 'idle' && !chat() && !place()) return picker.open()
   if (state === 'recording') return void stopRecording()
-  if (state === 'opening' || (state === 'busy' && step.final)) return
+  if (isLocked()) return
   if (state === 'blocked') return unblock()
   if (state === 'idle' && queued) return void sendPrompt(queued)
   void startRecording()
@@ -446,12 +542,13 @@ host.onReady((context) => { document.documentElement.dataset.theme = context.the
 host.onDirectory((next) => {
   if (next === directory) return
   directory = next
-  chosen = null
+  if (picked && !picked.chat) picked = null
   render()
 })
 host.onProjects(async (snapshot) => {
   projects = snapshot.projects
   render()
+  watchChats()
   const lists = await Promise.all(projects.map(({ id, name }) => host.listWorktrees(id)
     .then((list) => list.worktrees.map((worktree) => ({ ...worktree, project: name })))
     .catch((error) => { console.error('worktrees:', error); return [] })))
@@ -462,15 +559,15 @@ host.onProjects(async (snapshot) => {
   console.error('projects:', error)
   if (!chat() && !place()) show(explain(error), 'error')
 })
+host.storage.get('loose').then((saved) => { if (Array.isArray(saved)) setLoose([...loose, ...saved.filter(({ id }) => !loose.some((entry) => entry.id === id))]) })
+  .catch((error) => console.error('storage:', error))
 host.onSession((next) => {
   const before = chat()?.id
-  if (next) started = null
+  if (next && next.id !== opened?.id) picked = null
   opened = next
   if (chat()?.id !== before) {
-    last = null
     queued = null
-    waitingTurn = false
-    timing.cancel()
+    forgetAnswer()
     show(next?.title ?? '')
   }
   render()
@@ -479,10 +576,31 @@ host.onServiceEvent(({ topic, data }) => {
   if (topic !== 'turn' || !data) return
   if (data.sessionId === chat()?.id) onTurn(data.sessionId, data.type)
   else if (sending) early.set(data.sessionId, data.type)
+  else {
+    unheard.add(data.sessionId)
+    render()
+  }
 })
 
+const watched = new Set()
+function watchChats() {
+  for (const { id } of projects) {
+    if (watched.has(id) || watched.size === WATCHED_MAX) continue
+    watched.add(id)
+    host.onSessions(id, (snapshot) => {
+      snapshots.set(id, snapshot)
+      render()
+    }).catch((error) => {
+      console.error('chats:', error)
+      snapshots.set(id, { state: 'error', sessions: [] })
+      watched.delete(id)
+      render()
+    })
+  }
+}
+
 function onTurn(id, type) {
-  if (started?.id === id && (type === 'turn-finished' || type === 'turn-failed')) started.busy = false
+  if (picked?.chat?.id === id && (type === 'turn-finished' || type === 'turn-failed')) picked.chat.busy = undefined   // from now on OpenChamber knows better
   if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
   else {
     timing.mark('Agent')

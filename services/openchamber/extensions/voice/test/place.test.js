@@ -25,16 +25,14 @@ test('a folder outside of the projects has no name', () => {
   expect(placeName('/work/shop-old', projects, worktrees)).toBe(null)
 })
 
-test('a new chat starts in the project chosen here, then in the one chosen in OpenChamber', () => {
-  const chosen = { directory: '/work/shop/api', name: 'Shop API' }
-  expect(newChatPlace({ chosen, directory: '/work/shop', projects, worktrees })).toEqual(chosen)
-  expect(newChatPlace({ chosen: null, directory: '/work/shop', projects, worktrees })).toEqual({ directory: '/work/shop', name: 'Shop' })
+test('a new chat starts in the project chosen in OpenChamber', () => {
+  expect(newChatPlace({ directory: '/work/shop', projects, worktrees })).toEqual({ directory: '/work/shop', name: 'Shop' })
 })
 
 test('without a project the user is asked, except when there is only one', () => {
   for (const directory of [null, '', '/home/me/.config/openchamber/chats']) {
-    expect(newChatPlace({ chosen: null, directory, projects, worktrees })).toBe(null)
-    expect(newChatPlace({ chosen: null, directory, projects: [projects[0]], worktrees })).toEqual({ directory: '/work/shop', name: 'Shop' })
-    expect(newChatPlace({ chosen: null, directory, projects: [], worktrees: [] })).toBe(null)
+    expect(newChatPlace({ directory, projects, worktrees })).toBe(null)
+    expect(newChatPlace({ directory, projects: [projects[0]], worktrees })).toEqual({ directory: '/work/shop', name: 'Shop' })
+    expect(newChatPlace({ directory, projects: [], worktrees: [] })).toBe(null)
   }
 })

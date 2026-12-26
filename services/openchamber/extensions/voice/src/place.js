@@ -14,11 +14,10 @@ export function placeName(directory, projects, worktrees = []) {
 }
 
 /**
- * The folder chosen on this page, else the project or worktree chosen in OpenChamber, else the only project.
- * Null: the user has to choose. OpenChamber gives a folder of its own when no project is chosen there.
+ * The project or worktree chosen in OpenChamber, else the only project. Null: the user has to choose.
+ * OpenChamber gives a folder of its own when no project is chosen there.
  */
-export function newChatPlace({ chosen, directory, projects, worktrees }) {
-  if (chosen) return chosen
+export function newChatPlace({ directory, projects, worktrees }) {
   const name = directory && placeName(directory, projects, worktrees)
   if (name) return { directory, name }
   return projects.length === 1 ? { directory: projects[0].directory, name: projects[0].name } : null

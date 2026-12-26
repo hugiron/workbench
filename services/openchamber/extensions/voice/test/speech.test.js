@@ -29,20 +29,6 @@ test('the prompts name the spoken language', () => {
   }
 })
 
-test('only a phrase that is nothing but the command is a command', () => {
-  expect(speech.mayBeCommand('More details.')).toBe(true)
-  expect(speech.mayBeCommand('Tell me more about the error')).toBe(false)
-  for (const phrase of ['More details.', 'In more detail', 'Tell me more', 'Tell me in more detail.', 'And in a bit more detail?']) {
-    expect(speech.parseCommand(phrase)).toBe('details')
-  }
-  for (const phrase of ['Repeat.', 'Repeat that', 'Repeat once more', 'Once more, please', 'Say it again']) {
-    expect(speech.parseCommand(phrase)).toBe('repeat')
-  }
-  for (const phrase of ['Repeat the tests', 'Cancel the migration', 'More tests', 'Say it', 'Continue', 'Why?', 'Yes', '', null]) {
-    expect(speech.parseCommand(phrase)).toBe(null)
-  }
-})
-
 test('a permission is described and sent to the screen', () => {
   const text = speech.describeEvent({ type: 'permission-asked', action: 'bash', message: 'Delete `build`', resources: [] })
   expect(text).toContain('Delete build')

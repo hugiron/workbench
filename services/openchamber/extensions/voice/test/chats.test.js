@@ -1,0 +1,22 @@
+import { expect, test } from 'bun:test'
+import { chatStatus, chatsInWork } from '../src/chats.js'
+
+const chat = (id, more) => ({ id, title: id, parentId: null, archivedAt: null, inWork: true, activity: 'idle', updatedAt: 1, ...more })
+
+test('only chats in work are offered: no finished, archived or subagent chats', () => {
+  const records = [chat('mine'), chat('finished', { inWork: false }), chat('old', { inWork: undefined }), chat('archived', { archivedAt: 5 }), chat('subagent', { parentId: 'mine' })]
+  expect(chatsInWork(records, new Set()).map(({ id }) => id)).toEqual(['mine'])
+})
+
+test('the chats that need the user come first, then the latest', () => {
+  const records = [chat('older'), chat('newer', { updatedAt: 9 }), chat('running', { activity: 'running' }), chat('answered'), chat('asks', { activity: 'waiting-question' })]
+  expect(chatsInWork(records, new Set(['answered'])).map(({ id }) => id)).toEqual(['asks', 'answered', 'running', 'newer', 'older'])
+})
+
+test('a chat says what happens in it', () => {
+  const text = (more, unheard = []) => chatStatus(chat('a', more), new Set(unheard)).text
+  expect(text({ activity: 'waiting-permission' }, ['a'])).toBe('Waits for you')
+  expect(text({ activity: 'retrying' })).toBe('Working')
+  expect(text({}, ['a'])).toBe('New answer')
+  expect(text({ activity: 'unknown' })).toBe('Ready')
+})

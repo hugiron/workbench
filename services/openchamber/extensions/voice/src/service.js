@@ -139,7 +139,7 @@ async function deliver(query, prompt) {
     const language = await findVoice().then((voice) => voice.language, () => null)   // a phrase is sent even without a voice
     const text = language ? withVoiceNote(prompt, languageName(language)) : prompt
     if (session) await host.sessions.send(session, text)
-    const sessionId = session ?? (await host.sessions.start({ prompt: text, directory: query.get('directory') })).sessionId
+    const sessionId = session ?? (await host.sessions.start({ prompt: text, ...(query.get('project') ? { projectId: query.get('project') } : { directory: query.get('directory') }) })).sessionId
     if (language) voiced.add(sessionId)
     return { sessionId }
   }
@@ -192,6 +192,11 @@ async function handle(request) {
     }
     case 'GET /turn':
       return turns.get(url.searchParams.get('session')) ?? null
+    case 'GET /status':
+      return host.sessions.status(url.searchParams.get('session')).catch((error) => {
+        if (error instanceof ServiceHostError && error.status === 404) return { status: 'gone' }
+        throw error
+      })
     case 'GET /voice':
       pageSeen = Date.now()
       return findVoice()
