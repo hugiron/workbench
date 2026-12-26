@@ -3,6 +3,7 @@
 
 const PROMPT_MAX = 60_000   // the host accepts up to 64 000 characters
 const SHORT = 280           // an answer of this length is read as is
+const QUICK_START_MIN = 25   // a shorter start ends before the next part is ready
 const COMMAND_WORDS = 3     // a longer phrase is always a message for the agent
 
 export const languageName = (code) => new Intl.DisplayNames(['en'], { type: 'language' }).of(code)
@@ -120,15 +121,17 @@ export function describeEvent(content) {
 /**
  * Sentences joined into parts that a speech model can say in one breath: it loses the text of a part that is too long,
  * and separate short sentences sound choppy.
+ * With `quickStart` the first sentence is a part of its own, so that it is ready to be heard sooner.
  */
-export function splitForSpeech(text, language, max = 200) {
+export function splitForSpeech(text, language, { max = 200, quickStart = false } = {}) {
   const spelled = text
     .replace(/\d+(?:\.\d+){2,}/g, (version) => version.replaceAll('.', ' '))   // the model skips 1.8.2 altogether
     .replace(/(\p{L})(\d)/gu, '$1 $2')
   const parts = []
   const add = (piece) => {
     const last = parts.at(-1)
-    if (last !== undefined && last.length + piece.length + 1 <= max) parts[parts.length - 1] = `${last} ${piece}`
+    const complete = quickStart && parts.length === 1 && last.length >= QUICK_START_MIN
+    if (last !== undefined && !complete && last.length + piece.length + 1 <= max) parts[parts.length - 1] = `${last} ${piece}`
     else parts.push(piece)
   }
   for (const { segment } of new Intl.Segmenter(language, { granularity: 'sentence' }).segment(spelled)) {
@@ -139,6 +142,9 @@ export function splitForSpeech(text, language, max = 200) {
   }
   return parts
 }
+
+/** A text spelled with the letter yo has it everywhere it is pronounced, so the voice must not guess. Ask about the whole text: a part may have none. */
+export const spellsYo = (text) => /\u0451/i.test(text)
 
 export const mayBeCommand = (text) => text.trim().split(/\s+/).length <= COMMAND_WORDS
 

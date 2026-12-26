@@ -21,6 +21,8 @@
   /* The height is fixed, so that the button stays in one place under the finger */
   #text { flex: none; height: min(22%, 4.2em); overflow-y: auto; color: var(--muted); text-align: center; white-space: pre-wrap; }
   #text[data-tone=error] { color: var(--danger); }
+  #timing { flex: none; color: var(--muted); font-size: 15px; text-align: center; }
+  #timing:empty { display: none; }
   #more { display: flex; gap: 16px; min-height: 88px; }
   #more button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 14px; border-radius: 24px; font-size: 26px; }
   #more svg { width: 32px; height: 32px; flex: none; }
@@ -73,6 +75,7 @@
 <body>
 <div id="stage"><button id="main" class="orb" type="button" data-tone="gray" data-motion="spin"><span class="ring a"></span><span class="ring b"></span><span class="face"><span class="icon"></span><span class="title">Loading</span><span class="hint"></span><span class="clock"></span></span></button></div>
 <div id="text" aria-live="polite"></div>
+<div id="timing"></div>
 <div id="more"></div>
 <!-- script -->
 </body>

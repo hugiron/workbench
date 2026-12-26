@@ -79,3 +79,15 @@ test('versions are not lost and punctuation alone is not spoken', () => {
   expect(speech.splitForSpeech('Now 2.5 times faster, see v2.', 'en')).toEqual(['Now 2.5 times faster, see v 2.'])
   expect(speech.splitForSpeech(' ... — ! ', 'en')).toEqual([])
 })
+
+test('for a quick start the first sentence is a part of its own, but not a tiny one', () => {
+  const rest = 'Осталось проверить звук. Это займёт минуту.'
+  expect(speech.splitForSpeech(`Голосовой режим уже работает. ${rest}`, 'ru', { quickStart: true })).toEqual(['Голосовой режим уже работает.', rest])
+  expect(speech.splitForSpeech(`Да. ${rest}`, 'ru', { quickStart: true })).toEqual([`Да. ${rest.slice(0, 24)}`, rest.slice(25)])
+})
+
+test('splitting a part again does not change it', () => {
+  const text = 'Версия 1.8.2 готова к работе. Python3 установлен. ' + 'Очень длинное предложение без точек, '.repeat(12)
+  const parts = speech.splitForSpeech(text, 'ru', { quickStart: true })
+  for (const part of parts) expect(speech.splitForSpeech(part, 'ru')).toEqual([part])
+})

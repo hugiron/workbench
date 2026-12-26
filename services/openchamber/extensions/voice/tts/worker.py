@@ -12,7 +12,6 @@ import numpy as np  # noqa: E402
 import teratts  # noqa: E402
 
 PAUSE = np.zeros(int(teratts.SAMPLE_RATE * 0.2), dtype=np.float32)
-YO = "\u0451"
 
 answers = sys.stdout
 sys.stdout = sys.stderr   # a stray print of a library must not break the protocol
@@ -26,9 +25,8 @@ def tagged(text):
     return f"<ru>{re.sub(r'[<>+]', ' ', text)}</ru>"
 
 
-def speak(parts, voice, out):
-    # A text that already has the letter yo has it everywhere, and guessing it again only adds mistakes
-    tts.accentizer.yo_homographs = {} if YO in "".join(parts).lower() else yo_guesses
+def speak(parts, voice, out, guess_yo):
+    tts.accentizer.yo_homographs = yo_guesses if guess_yo else {}
     audio = []
     for part in parts:
         audio += [teratts.generate_speech(tts, tagged(part), voice), PAUSE]
@@ -39,7 +37,7 @@ for line in sys.stdin:
     request = json.loads(line)
     answer = {"id": request["id"]}
     try:
-        speak(request["parts"], request["voice"], request["out"])
+        speak(request["parts"], request["voice"], request["out"], request["guess_yo"])
     except Exception as error:   # the process must survive a bad text
         answer["error"] = f"{type(error).__name__}: {error}"
     print(json.dumps(answer), file=answers, flush=True)

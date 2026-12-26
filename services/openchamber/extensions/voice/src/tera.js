@@ -164,10 +164,10 @@ export function createTera(dataDir, assets = fileURLToPath(new URL('../tts/', im
   }
 
   /** @returns {Promise<Buffer>} WAV */
-  async function speak(parts, voice) {
+  async function speak(parts, voice, guessYo) {
     const out = join(tmpdir(), `voice-${randomUUID()}.wav`)
     try {
-      await (await warm()).send({ parts, voice, out })
+      await (await warm()).send({ parts, voice, out, guess_yo: guessYo })
       return await readFile(out)
     } finally {
       await rm(out, { force: true })

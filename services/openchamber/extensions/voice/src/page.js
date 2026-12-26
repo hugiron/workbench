@@ -1,9 +1,12 @@
 import { connectHost } from '@openchamber/sdk'
 import { RATE, loudness, toPcm16 } from './audio.js'
+import { speakInParts } from './speaker.js'
 import * as speech from './speech.js'
+import { createTiming, describeTiming } from './timing.js'
 import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
 
 const RECORD_MAX_MS = 5 * 60_000
+const KEEP_VOICE_MS = 4 * 60_000   // OpenChamber stops the service, and the voice with it, after ten minutes without requests
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
 const host = connectHost()
@@ -21,6 +24,7 @@ let playing = null
 let queued = null       // a phrase that waits for the agent or for a tap
 let waitingTurn = false // an answer came while the user was speaking
 let last = null         // { reply, spoken } of the last answer
+const timing = createTiming()   // from the end of a phrase to the first sound of the answer
 let run = 0             // a new action makes older asynchronous work stop
 
 const MESSAGES = {
@@ -140,48 +144,73 @@ function stopPlaying() {
 
 function stopEverything() {
   run++
+  timing.cancel()
   stopPlaying()
   set('idle')
 }
 
-async function say(text, note) {
+async function say(text, language, note) {
   const mine = ++run
   stopPlaying()
   show(note ? `${note}\n${text}` : text)
   set('busy', STEPS.voice)
+  const parts = speech.splitForSpeech(text, language, { quickStart: true })
   try {
-    const wav = await service('/speak', { bytes: new TextEncoder().encode(text), responseType: 'bytes' })
-    if (mine !== run) return
-    audio ??= new AudioContext()
-    const buffer = await audio.decodeAudioData(wav.slice().buffer)
-    if (mine !== run) return
-    play(buffer, mine)
+    if (!parts.length) throw new Error('There is nothing to say.')
+    await speakInParts(parts, {
+      active: () => mine === run,
+      synthesize: async (part) => {
+        const query = { yo: speech.spellsYo(text) ? '1' : '0' }
+        const wav = await service('/speak', { bytes: new TextEncoder().encode(part), responseType: 'bytes', query })
+        audio ??= new AudioContext()
+        return audio.decodeAudioData(wav.slice().buffer)
+      },
+      play: (buffer) => play(buffer, mine),
+    })
+    if (mine === run) set('idle')
   } catch (error) {
-    if (mine === run) fail(error)
+    if (mine !== run) return
+    stopPlaying()
+    fail(error)
   }
 }
 
+/** Ends when the sound was heard. After an interruption it may never end, and nobody waits for it then. */
 async function play(buffer, mine) {
   await Promise.race([audio.resume().catch(() => {}), sleep(1500)])
-  if (mine !== run) return
-  if (audio.state !== 'running') {   // the browser wants a tap first
-    blockedBuffer = buffer
-    return set('blocked')
+  while (mine === run && audio.state !== 'running') {   // the browser wants a tap first
+    timing.cancel()   // the wait for the tap is not the time of the answer
+    set('blocked')
+    await new Promise((resolve) => { unblock = resolve })
+    await Promise.race([audio.resume().catch(() => {}), sleep(1500)])
   }
+  if (mine !== run) return
   playing = audio.createBufferSource()
   playing.buffer = buffer
   const analyser = audio.createAnalyser()
   analyser.fftSize = 256
   playing.connect(analyser).connect(audio.destination)
-  playing.onended = () => {
-    playing = null
-    if (mine === run) set('idle')
-  }
+  const ended = new Promise((resolve) => {
+    playing.onended = () => {
+      playing = null
+      resolve()
+    }
+  })
   playing.start()
   set('speaking')
   followSound(playing, analyser)
+  reportTiming()
+  await ended
 }
-let blockedBuffer = null
+let unblock = () => {}
+
+function reportTiming() {
+  timing.mark('Voice')
+  const steps = timing.finish()
+  if (!steps) return
+  byId('timing').textContent = describeTiming(steps)
+  service('/timing', { bytes: new TextEncoder().encode(JSON.stringify(steps)) }).catch((error) => console.error('timing:', error))
+}
 
 /** The rings and the bars move with the voice that is heard, so they stop when it stops. */
 function followSound(source, analyser) {
@@ -212,7 +241,8 @@ async function announce() {
       show(notice)
       set('busy', STEPS.voice)
       const text = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(notice))
-      return void (mine === run && await say(text ?? notice))
+      timing.mark('Translation')
+      return void (mine === run && await say(text ?? notice, language))
     }
     const { reply } = turn.content
     if (!reply.trim()) return
@@ -221,12 +251,13 @@ async function announce() {
     if (speech.needsSummary(reply, language)) {
       set('busy', STEPS.summarize)
       const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
+      if (mine !== run) return
+      timing.mark('Summary')
       spoken = summary ?? speech.fallbackSpeech(reply)
       if (!summary) note = NO_SUMMARY
-      if (mine !== run) return
     }
-    last = { reply, spoken }
-    await say(spoken, note)
+    last = { reply, spoken, language }
+    await say(spoken, language, note)
   } catch (error) {
     if (mine === run) fail(error)
   }
@@ -247,18 +278,21 @@ function nothingYet() {
   set('idle')
 }
 
-const repeat = () => last ? say(last.spoken) : nothingYet()
+function repeat() {
+  timing.cancel()
+  return last ? say(last.spoken, last.language) : nothingYet()
+}
 
 async function details() {
+  timing.cancel()
   if (!last) return nothingYet()
-  const { reply, spoken } = last
+  const { reply, spoken, language } = last
   const mine = ++run
   stopPlaying()
   set('busy', STEPS.details)
   try {
-    const { language } = await service('/voice', { method: 'GET' })
     const text = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, spoken))
-    if (mine === run) await say(text ?? speech.fallbackSpeech(reply), text ? undefined : NO_SUMMARY)
+    if (mine === run) await say(text ?? speech.fallbackSpeech(reply), language, text ? undefined : NO_SUMMARY)
   } catch (error) {
     if (mine === run) fail(error)
   }
@@ -267,6 +301,7 @@ async function details() {
 // ---- recording
 
 async function startRecording() {
+  if (state !== 'idle') timing.cancel()   // the answer that is interrupted will not be heard
   const mine = ++run
   stopPlaying()
   set('opening')
@@ -315,6 +350,7 @@ async function stopRecording() {
   if (!current) return
   recording = null
   const mine = ++run
+  timing.start()
   set('busy', STEPS.recognize)
   await sleep(300)   // the last words are still on the way
   current.close()
@@ -322,13 +358,17 @@ async function stopRecording() {
     const pcm = toPcm16(current.chunks, audio.sampleRate)
     const { text } = pcm.length < RATE / 2 ? { text: '' } : await service('/transcribe', { bytes: pcm, responseType: 'bytes' }).then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
     if (mine !== run) return
+    timing.mark('Recognition')
     if (!text) {
+      timing.cancel()
       show('Did not hear anything.')
       set('idle')
       return void (waitingTurn && announce())
     }
     const command = speech.mayBeCommand(text) ? speech.parseCommand(await ask(speech.TRANSLATE_SYSTEM, speech.phrasePrompt(text))) : null
     if (mine !== run) return
+    if (speech.mayBeCommand(text)) timing.mark('Command check')
+    if (command || waitingTurn) timing.cancel()   // not an answer of the agent to this phrase
     if (command === 'details') return void details()
     if (command === 'repeat') return void repeat()
     // The user has not heard the new answer yet, so the phrase waits for a tap after it
@@ -351,8 +391,10 @@ async function sendPrompt(text) {
     if (mine !== run) return
     if (sent !== 'sent') throw new Error(sent === 'no-model' ? 'No model is selected in the chat.' : 'The prompt was not sent.')
     queued = null
+    timing.mark('Sending')
   } catch (error) {
     if (mine !== run) return
+    timing.cancel()
     queued = text   // nothing said is lost: it can be sent with one tap
     if (error?.code !== 'SESSION_BUSY') return fail(error)
   }
@@ -366,10 +408,7 @@ byId('main').onclick = () => {
   if (!session) return
   if (state === 'recording') return void stopRecording()
   if (state === 'opening' || (state === 'busy' && step.final)) return
-  if (state === 'blocked') {
-    const mine = ++run
-    return void play(blockedBuffer, mine)
-  }
+  if (state === 'blocked') return unblock()
   if (state === 'idle' && queued) return session.busy ? undefined : void sendPrompt(queued)
   void startRecording()
 }
@@ -380,6 +419,7 @@ host.onSession((next) => {
     last = null
     queued = null
     waitingTurn = false
+    timing.cancel()
     show(next?.title ?? '')
   }
   session = next
@@ -388,7 +428,10 @@ host.onSession((next) => {
 host.onServiceEvent(({ topic, data }) => {
   if (topic !== 'turn' || !session || data?.sessionId !== session.id) return
   if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
-  else void announce()
+  else {
+    timing.mark('Agent')
+    void announce()
+  }
 })
 /** Shows what is still missing until everything is there. Also starts the service: otherwise the first answer would wait for it. */
 async function watchSetup(waited = false) {
@@ -412,4 +455,5 @@ async function watchSetup(waited = false) {
   if (lines.length) setTimeout(() => watchSetup(true), 3000)
 }
 void watchSetup()
+setInterval(() => { service('/voice', { method: 'GET' }).catch((error) => console.error('voice:', error)) }, KEEP_VOICE_MS)
 render()

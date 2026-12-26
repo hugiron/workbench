@@ -2,6 +2,8 @@
 // /api/dictation is not a part of the extension SDK: check this file when OpenChamber is updated.
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { splitForSpeech } from './speech.js'
 import { createTera } from './tera.js'
 import { createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
@@ -17,7 +19,11 @@ const TERA_VOICES = { 'tera-ru-male': 'ru_m5', 'tera-ru-female': 'ru_f1' }
 const token = process.env.OPENCHAMBER_SERVICE_TOKEN
 const host = createServiceHost({ env: process.env })
 const tera = createTera(process.env.OPENCHAMBER_SERVICE_DATA_DIR)
+let pageSeen = 0          // when the page last asked for the voice
 const turns = new Map()   // session id → the last event with its content
+
+const PAGE_GONE_MS = 10 * 60_000   // the open page asks more often than this
+const TIMINGS_MAX = 200
 
 class Failure extends Error {}
 
@@ -104,12 +110,13 @@ async function findVoice() {
   return { language: 'ru', preparing, ...(substitute?.language === 'ru' && { model: substitute.model }) }
 }
 
-async function speak(text) {
+/** `text` can be a part of an answer, `spellsYo` is about the whole answer. */
+async function speak(text, spellsYo) {
   const { teraVoice, model, language, preparing } = await findVoice()
   if (teraVoice) {
     const parts = splitForSpeech(text, language)
     if (!parts.length) throw new Failure('There is nothing to say.')
-    return tera.speak(parts, teraVoice)
+    return tera.speak(parts, teraVoice, !spellsYo)
   }
   if (!model) throw new Failure(preparing.error ? `The voice could not be installed: ${preparing.error}` : `The voice is being installed: ${preparing.percent}%`)
   const response = await fetch(`${OPENCHAMBER}/api/dictation/tts/speak`, {
@@ -120,6 +127,20 @@ async function speak(text) {
   if (response.ok) return Buffer.from(await response.arrayBuffer())
   const { error } = await response.json().catch(() => ({}))
   throw new Failure(error ?? 'Speech synthesis failed.')
+}
+
+/** Keeps the durations of the last answers, to see what is slow in a car or on a phone, where the page has no console. */
+let timings = Promise.resolve()
+function saveTiming(body) {
+  const steps = JSON.parse(body).map(({ name, ms }) => ({ name: String(name).slice(0, 40), ms: Number(ms) }))
+  const file = join(process.env.OPENCHAMBER_SERVICE_DATA_DIR, 'timings.jsonl')
+  const save = async () => {
+    const lines = (await readFile(file, 'utf8').catch(() => '')).split('\n').filter(Boolean)
+    lines.push(JSON.stringify({ at: new Date().toISOString(), steps }))
+    await writeFile(file, `${lines.slice(-TIMINGS_MAX).join('\n')}\n`)
+  }
+  timings = timings.then(save, save)
+  return timings.then(() => ({ ok: true }))
 }
 
 async function readBody(request) {
@@ -138,7 +159,8 @@ async function handle(request) {
       if (!received) throw new Failure('Not a session event')
       const { event, content } = received
       if (event.session.parentId) return { ok: true }   // a subagent
-      void findVoice().catch(() => {})   // starts the voice while the summary is being made
+      // Starts the voice while the summary is being made. It takes memory, so not when nobody listens.
+      if (Date.now() - pageSeen < PAGE_GONE_MS) void findVoice().catch(() => {})
       turns.delete(event.session.id)
       turns.set(event.session.id, { id: event.id, content })
       if (turns.size > 50) turns.delete(turns.keys().next().value)
@@ -148,13 +170,16 @@ async function handle(request) {
     case 'GET /turn':
       return turns.get(url.searchParams.get('session')) ?? null
     case 'GET /voice':
+      pageSeen = Date.now()
       return findVoice()
     case 'GET /recognition':
       return findRecognition()
     case 'POST /transcribe':
       return { text: await transcribe(await readBody(request)) }
     case 'POST /speak':
-      return speak((await readBody(request)).toString())
+      return speak((await readBody(request)).toString(), url.searchParams.get('yo') === '1')
+    case 'POST /timing':
+      return saveTiming((await readBody(request)).toString())
     default:
       return undefined
   }
