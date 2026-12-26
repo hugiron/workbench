@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/page.js --format=iife --target=browser --minify --outfile=page/main.js && bun build src/service.js --format=esm --target=node --minify --outfile=service/main.js",
+    "build": "bun build.js",
     "test": "bun test"
   },
   "dependencies": {

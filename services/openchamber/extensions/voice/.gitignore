@@ -1,5 +1,5 @@
 node_modules/
-page/main.js
-service/main.js
+page/
+service/
 __pycache__/
 .venv/

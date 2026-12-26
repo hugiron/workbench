@@ -21,6 +21,7 @@ docker-compose.yml
 services/openchamber/README.md  → setting up OpenChamber after the installation
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
+services/openchamber/extensions/ → OpenChamber extensions, built into the image: voice mode
 services/caddy/                 → project picker for VS Code
 AGENTS.md                       → rules for changing this repository
 ```
@@ -90,8 +91,8 @@ The host itself needs no setup: it is trusted automatically on the first connect
 
 ### 4. OpenChamber
 
-Go through [Setting up OpenChamber](services/openchamber/README.md): LLM provider, voice input, backlog rules and
-the first project.
+Go through [Setting up OpenChamber](services/openchamber/README.md): LLM provider, voice input, voice mode, backlog
+rules and the first project.
 
 To open a project in VS Code, open the address and choose it. Only whole projects can be opened: a subfolder leads to its
 project.
@@ -171,5 +172,6 @@ the Cloudflare tunnel is in `docker-compose.yml`.
 - `/proxy/<port>/` in VS Code opens only the servers started in its own terminal, not those started by an agent in
   OpenChamber: each container has its own `localhost`.
 - Through Cloudflare, connect only browsers. MCP clients outside the stack cannot pass the login page: use the Tailscale address.
-- The panels of OpenChamber extensions may stay empty at the Cloudflare address: their requests carry no Access login.
+- The panels of OpenChamber extensions may stay empty at the Cloudflare address: their requests carry no Access login. The voice
+  mode is built to work there.
 - The service names and the tailnet name appear in public certificate logs. This does not give anyone access.

@@ -6,7 +6,7 @@ import { splitForSpeech } from './speech.js'
 import { createTera } from './tera.js'
 import { createServiceHost, readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk'
 
-const OPENCHAMBER = 'http://127.0.0.1:3000'
+const OPENCHAMBER = 'http://127.0.0.1:3000'   // OpenChamber does not tell its services another port
 const CHUNK = 32_000
 // Multilingual models, the best first. The default one may know only English.
 const STT_MODELS = ['parakeet-ultra-int8', 'parakeet-tdt-0.6b-v3-int8', 'whisper-large-v3-turbo-int8', 'qwen3-asr-0.6b-int8', 'whisper-tiny-int8']
@@ -21,11 +21,34 @@ const turns = new Map()   // session id → the last event with its content
 
 class Failure extends Error {}
 
+let downloadStarted = 0
+const speechModels = async () => (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
+
+/**
+ * The best installed recognition model. If there is none, OpenChamber starts to download the best one, the same as after
+ * pressing Download in Settings → Voice.
+ */
+async function findRecognition() {
+  const { models } = await speechModels()
+  const model = STT_MODELS.find((id) => models.some((entry) => entry.id === id && entry.installed))
+  if (model) return { model }
+  const wanted = models.find(({ id }) => id === STT_MODELS[0])
+  if (!wanted) return { preparing: { percent: 0, error: 'Download a multilingual model in Settings → Voice.' } }
+  if (!wanted.downloading && Date.now() - downloadStarted > 60_000) {   // after a failure, not more often than once a minute
+    downloadStarted = Date.now()
+    const response = await fetch(`${OPENCHAMBER}/api/dictation/models/${wanted.id}/download`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    if (!response.ok) return { preparing: { percent: 0, error: `HTTP ${response.status}` } }
+  }
+  return { preparing: { percent: Math.round(wanted.downloadProgress ?? 0), ...(wanted.downloadError && { error: wanted.downloadError }) } }
+}
+
 async function transcribe(pcm) {
-  const status = await (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
-  const installed = new Set(status.models.filter((model) => model.installed).map((model) => model.id))
-  const localModel = STT_MODELS.find((id) => installed.has(id))
-  if (!localModel) throw new Failure('No speech recognition model is installed. Download one in Settings → Voice.')
+  const { model: localModel, preparing } = await findRecognition()
+  if (!localModel) throw new Failure(preparing.error ? `No speech recognition: ${preparing.error}` : `Speech recognition is being downloaded: ${preparing.percent}%`)
 
   return new Promise((resolve, reject) => {
     const dictationId = `voice-${randomUUID()}`
@@ -61,10 +84,10 @@ async function transcribe(pcm) {
 
 /** The first installed voice made for one language, so that installing a voice also chooses the spoken language. */
 async function findOpenChamberVoice() {
-  const { ttsModels } = await (await fetch(`${OPENCHAMBER}/api/dictation/status`)).json()
+  const { ttsModels } = await speechModels()
   const installed = ttsModels.filter((model) => model.installed)
   const voice = installed.find((model) => model.languages.length === 1) ?? installed[0]
-  if (!voice) throw new Failure('No voice is installed. Download one in Settings → Voice.')
+  if (!voice) throw new Failure('No voice is chosen. Choose one in Settings → Extensions → Voice.')
   return { model: voice.id, language: voice.languages[0] }
 }
 
@@ -126,6 +149,8 @@ async function handle(request) {
       return turns.get(url.searchParams.get('session')) ?? null
     case 'GET /voice':
       return findVoice()
+    case 'GET /recognition':
+      return findRecognition()
     case 'POST /transcribe':
       return { text: await transcribe(await readBody(request)) }
     case 'POST /speak':

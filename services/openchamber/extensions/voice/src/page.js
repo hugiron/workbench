@@ -390,17 +390,26 @@ host.onServiceEvent(({ topic, data }) => {
   if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
   else void announce()
 })
-// The service must run before the first answer, otherwise the first event waits for its start
-async function watchVoice(waited = false) {
-  try {
-    const { preparing } = await service('/voice', { method: 'GET' })
-    const free = state === 'idle' && !queued && !last
-    if (free && preparing) show(preparing.error ? `The voice could not be installed: ${preparing.error}` : `Installing the voice: ${preparing.percent}%`)
-    if (free && waited && !preparing) show('The new voice is ready.')
-    if (preparing) setTimeout(() => watchVoice(true), 3000)
-  } catch (error) {
-    if (state === 'idle') fail(error)
+/** Shows what is still missing until everything is there. Also starts the service: otherwise the first answer would wait for it. */
+async function watchSetup(waited = false) {
+  const lines = []
+  let failed = false
+  for (const [name, path] of [['Speech recognition', '/recognition'], ['Voice', '/voice']]) {
+    try {
+      const { preparing } = await service(path, { method: 'GET' })
+      if (!preparing) continue
+      failed ||= Boolean(preparing.error)
+      lines.push(preparing.error ? `${name} is not installed: ${preparing.error}` : `Downloading ${name.toLowerCase()}: ${preparing.percent}%`)
+    } catch (error) {
+      failed = true
+      lines.push(explain(error))
+    }
   }
+  if (state === 'idle' && !queued && !last) {
+    if (lines.length) show([...new Set(lines)].join('\n'), failed ? 'error' : '')
+    else if (waited) show('Everything is installed.')
+  }
+  if (lines.length) setTimeout(() => watchSetup(true), 3000)
 }
-void watchVoice()
+void watchSetup()
 render()

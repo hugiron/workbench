@@ -1,0 +1,4 @@
+# Built inside the image
+**/node_modules
+extensions/*/page
+extensions/*/service
