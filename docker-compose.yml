@@ -86,7 +86,7 @@ services:
     restart: unless-stopped
 
   backlog:
-    image: ghcr.io/mosquito/backlog-mcp
+    build: ./services/backlog   # the official image with a fix for the login through Cloudflare
     environment:
       BACKLOG_MCP_PROTOCOL: http
       BACKLOG_MCP_DEFAULT_USER_OVERRIDE: ${BACKLOG_USER}   # no authentication, so every request acts as this user
