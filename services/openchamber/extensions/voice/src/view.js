@@ -10,7 +10,7 @@ export function view({ state, step, hasSession, place, agentBusy, queued }) {
   switch (state) {
     case 'opening': return { tone: 'red', icon: 'mic', motion: 'spin', title: 'Starting', hint: 'Allow the microphone' }
     case 'recording': return { tone: 'red', icon: 'mic', motion: 'level', title: 'Listening', hint: 'Tap to send', clock: true }
-    case 'busy': return { tone: 'quiet', icon: step.icon, motion: 'spin', title: step.title, hint: step.final ? '' : 'Tap to speak', clock: true }
+    case 'busy': return { tone: 'quiet', icon: step.icon, motion: 'spin', title: step.title, hint: 'Tap to speak', clock: true }
     case 'speaking': return { tone: 'green', icon: 'wave', motion: 'level', title: 'Speaking', hint: 'Tap to reply' }
     case 'blocked': return { tone: 'amber', icon: 'play', motion: 'call', title: 'Listen', hint: 'Tap to play the answer' }
   }
@@ -20,10 +20,10 @@ export function view({ state, step, hasSession, place, agentBusy, queued }) {
   return { tone: 'ink', icon: 'mic', motion: 'calm', title: 'Tap to speak', hint: hasSession ? '' : 'Starts a new chat' }
 }
 
-/** Steps of the busy state. A tap cannot interrupt a final one. */
+/** Steps of the busy state. A tap starts the next phrase, the phrase that is being recognized or sent goes on. */
 export const STEPS = {
-  recognize: { title: 'Recognizing', icon: 'text', final: true },
-  send: { title: 'Sending', icon: 'send', final: true },
+  recognize: { title: 'Recognizing', icon: 'text' },
+  send: { title: 'Sending', icon: 'send' },
   summarize: { title: 'Summarizing', icon: 'text' },
   details: { title: 'Finding details', icon: 'text' },
   voice: { title: 'Preparing voice', icon: 'wave' },

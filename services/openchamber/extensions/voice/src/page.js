@@ -15,6 +15,7 @@ const KEEP_VOICE_MS = 4 * 60_000   // OpenChamber stops the service, and the voi
 const LOOSE_REFRESH_MS = 10_000
 const PAUSE_MS = 500          // between two answers
 const POLL_MS = 2000
+const DOUBLE_TAP_MS = 250
 const WATCHED_MAX = 30   // projects; OpenChamber allows 32 subscriptions
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
@@ -43,8 +44,10 @@ let shown = ''          // what the screen shows, to leave running animations al
 let audio = null        // one AudioContext, unlocked by the first tap, so that later answers can play by themselves
 let recording = null
 let playing = null
-let queued = null       // { text, key } of a phrase that was not sent
-let sending = false     // the answer can come before the page knows the chat it has just started
+let queued = []         // [{ text, key }], phrases that could not be sent
+let onTheWay = 0        // phrases being recognized or sent
+let outbox = Promise.resolve()      // they are sent one by one, in the order they were said
+let microphoneFree = Promise.resolve()
 const ended = new Set() // chats whose turn ended meanwhile
 const timing = createTiming()   // from the end of a phrase to the first sound of the answer
 let run = 0             // a new action makes older asynchronous work stop
@@ -84,7 +87,7 @@ function project() {
 }
 
 /** Moments when the phrase is on its way to a chat, so the chat must not change. */
-const isLocked = () => state === 'opening' || state === 'recording' || (state === 'busy' && Boolean(step.final))
+const isLocked = () => state === 'opening' || state === 'recording' || onTheWay > 0
 
 // ---- screen
 
@@ -102,8 +105,8 @@ function show(text, tone = '') {
 const orb = byId('main')
 
 function render() {
-  const now = view({ state, step, hasSession: Boolean(chat()), place: place()?.name, agentBusy: chat()?.busy, queued: Boolean(queued) })
-  document.documentElement.dataset.state = state !== 'idle' ? state : queued ? 'queued' : chat()?.busy ? 'working' : 'idle'
+  const now = view({ state, step, hasSession: Boolean(chat()), place: place()?.name, agentBusy: chat()?.busy, queued: queued.length > 0 })
+  document.documentElement.dataset.state = state !== 'idle' ? state : queued.length ? 'queued' : chat()?.busy ? 'working' : 'idle'
   const next = JSON.stringify(now)
   if (next !== shown) {
     shown = next
@@ -163,7 +166,7 @@ function renderButtons() {
   const more = current?.reply && !telling ? [['More', 'more', '', () => playAnswer(current, details)]] : []
   if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
   else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything], ...more)
-  else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(current?.text ?? ''); render() }])
+  else if (state === 'idle' && queued.length) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = []; showIdle() }])
   else if (state === 'idle' && current) buttons.push(['Play', 'play', '', () => playAnswer(current)], ...more)
   const next = buttons.map(([text]) => text).join()
   if (next === shownButtons) return
@@ -240,9 +243,8 @@ function use(next) {
   picked = next
   current = null
   timing.cancel()
-  if (queued) queued = { ...queued, key: crypto.randomUUID() }   // the phrase was kept, now it goes to another chat
-  show(queued ? `“${queued.text}”` : '')
-  set('idle')
+  queued = queued.map((phrase) => ({ ...phrase, key: crypto.randomUUID() }))   // they were kept, now they go to another chat
+  showIdle()
   void enter()
 }
 
@@ -433,10 +435,12 @@ async function playAnswer(answer, words = spoken) {
   showIdle()
 }
 
-/** The phrase that could not be sent or the interrupted answer, without a sound. */
+const quote = (phrases) => phrases.map(({ text }) => `“${text}”`).join(' ')
+
+/** The phrases that could not be sent or the interrupted answer, without a sound. */
 function showIdle() {
   telling = false
-  show(queued ? `“${queued.text}”` : current?.text ?? '')
+  show(queued.length ? quote(queued) : current?.text ?? '')
   set('idle')
 }
 
@@ -488,6 +492,8 @@ async function startRecording() {
   stopPlaying()
   set('opening')
   try {
+    await microphoneFree
+    if (mine !== run) return
     const microphone = await host.openMicrophone()
     if (mine !== run) return microphone.close()
     const source = audio.createMediaStreamSource(microphone.stream)
@@ -531,62 +537,88 @@ async function stopRecording() {
   const current = recording
   if (!current) return
   recording = null
+  stoppedAt = Date.now()
   const mine = ++run
   timing.start()
   set('busy', STEPS.recognize)
-  await sleep(300)   // the last words are still on the way
-  current.close()
-  try {
+  microphoneFree = sleep(300).then(() => current.close())   // the last words are still on the way
+  submit(mine, microphoneFree.then(async () => {
     const pcm = toPcm16(current.chunks, audio.sampleRate)
-    const { text } = pcm.length < RATE / 2 ? { text: '' } : await service('/transcribe', { bytes: pcm, responseType: 'bytes' }).then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
-    if (mine !== run) return
-    timing.mark('Recognition')
-    if (!text) {
+    if (pcm.length < RATE / 2) return []
+    const bytes = await service('/transcribe', { bytes: pcm, responseType: 'bytes' })
+    const { text } = JSON.parse(new TextDecoder().decode(bytes))
+    if (mine === run) timing.mark('Recognition')
+    return text ? [{ text, key: crypto.randomUUID() }] : []
+  }))
+}
+let stoppedAt = 0
+
+/**
+ * Sends phrases in the background: the user can already say the next one, then `mine` is not the latest action any more and
+ * the screen is left alone.
+ */
+function submit(mine, recognized) {
+  const onScreen = () => mine === run
+  recognized.catch(() => {})   // reported below, when its turn comes
+  onTheWay++
+  render()
+  outbox = outbox.then(async () => {
+    let phrases = []
+    let failure
+    try {
+      phrases = await recognized
+      if (phrases.length && onScreen()) {
+        show(quote(phrases))
+        set('busy', STEPS.send)
+      }
+      while (phrases.length) {
+        await send(phrases[0])
+        phrases = phrases.slice(1)
+      }
+    } catch (error) {
+      console.error(error)
+      failure = error
+      queued.push(...phrases)   // nothing said is lost: it can be sent with one tap
+    }
+    onTheWay--
+    if (!onScreen()) return render()
+    if (failure || queued.length) timing.cancel()
+    if (failure) return fail(failure)
+    if (queued.length) return showIdle()
+    if (step === STEPS.recognize) {
       timing.cancel()
       show('Did not hear anything.')
-      set('idle')
-      return void playNew()
+    } else {
+      current = null
+      timing.mark('Sending')
+      if (several.has(chat()?.id) || nextNew(queue())) timing.cancel()   // the answer that is heard next can be to another phrase
     }
-    await sendPrompt({ text, key: crypto.randomUUID() })
-  } catch (error) {
-    if (mine === run) fail(error)
-  }
+    set('idle')
+    playNew()
+  })
 }
 
-async function sendPrompt(phrase) {
-  const mine = ++run
+function sendQueued() {
+  const phrases = queued
+  queued = []
+  step = STEPS.send
+  submit(++run, Promise.resolve(phrases))
+}
+
+async function send({ text, key }) {
   const target = chat()
-  show(`“${phrase.text}”`)
-  set('busy', STEPS.send)
-  sending = true
   ended.clear()
-  try {
-    const query = { key: phrase.key, ...(target ? { session: target.id } : place().projectId === NO_PROJECT.id ? { project: NO_PROJECT.id } : { directory: place().directory }) }
-    const { sessionId } = await service('/prompt', { bytes: new TextEncoder().encode(phrase.text), responseType: 'bytes', query })
-      .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
-    if (mine !== run) return
-    if (!target) {
-      const { projectId, name } = place()
-      picked = { projectId, name, chat: { id: sessionId, title: phrase.text } }
-      if (projectId === NO_PROJECT.id) rememberLoose(picked.chat)
-    }
-    spokenTo.add(sessionId)
-    if (target?.busy) several.add(sessionId)
-    if (picked) picked.chat.busy = ended.has(sessionId) ? undefined : true
-    queued = null
-    current = null
-    timing.mark('Sending')
-  } catch (error) {
-    if (mine !== run) return
-    timing.cancel()
-    queued = phrase   // nothing said is lost: it can be sent with one tap
-    return fail(error)
-  } finally {
-    sending = false
+  const query = { key, ...(target ? { session: target.id } : place().projectId === NO_PROJECT.id ? { project: NO_PROJECT.id } : { directory: place().directory }) }
+  const bytes = await service('/prompt', { bytes: new TextEncoder().encode(text), responseType: 'bytes', query })
+  const { sessionId } = JSON.parse(new TextDecoder().decode(bytes))
+  if (!target) {
+    const { projectId, name } = place()
+    picked = { projectId, name, chat: { id: sessionId, title: text } }
+    if (projectId === NO_PROJECT.id) rememberLoose(picked.chat)
   }
-  set('idle')
-  if (target?.busy || nextNew(queue())) timing.cancel()   // the answer that is heard next can be to another phrase
-  playNew()
+  spokenTo.add(sessionId)
+  if (target?.busy) several.add(sessionId)
+  if (picked) picked.chat.busy = ended.has(sessionId) ? undefined : true
 }
 
 // ---- events
@@ -595,9 +627,9 @@ byId('main').onclick = () => {
   unlock()
   if (state === 'idle' && !chat() && !place()) return rail.chooseProject()
   if (state === 'recording') return void stopRecording()
-  if (isLocked()) return
+  if (state === 'opening' || Date.now() - stoppedAt < DOUBLE_TAP_MS) return
   if (state === 'blocked') return unblock()
-  if (state === 'idle' && queued) return void sendPrompt(queued)
+  if (state === 'idle' && queued.length) return sendQueued()
   void startRecording()
 }
 
@@ -636,7 +668,7 @@ host.onSession((next) => {
   if (next && next.id !== opened?.id) picked = null
   opened = next
   if (chat()?.id !== before) {
-    queued = null
+    queued = []
     current = null
     if (!isLocked()) {   // else the phrase that is being said goes to the new chat
       run++
@@ -654,14 +686,14 @@ host.onServiceEvent(({ topic, data }) => {
   const { sessionId: id, type } = data
   if (type === 'turn-finished' || type === 'turn-failed') {
     several.delete(id)
-    if (sending) ended.add(id)
+    if (onTheWay) ended.add(id)
     if (picked?.chat?.id === id) picked.chat.busy = undefined   // from now on OpenChamber knows better
   }
   void onTurn(id)
 })
 setInterval(() => {
   const { id, busy } = chat() ?? {}
-  if (several.has(id) && busy && !sending) readChat(id).then(() => { if (id === chat()?.id) playNew() }, (error) => console.error('answers:', error))
+  if (several.has(id) && busy && !onTheWay) readChat(id).then(() => { if (id === chat()?.id) playNew() }, (error) => console.error('answers:', error))
 }, POLL_MS)
 /** A hidden page is silent in a car, and events can pass it by. */
 document.addEventListener('visibilitychange', () => {

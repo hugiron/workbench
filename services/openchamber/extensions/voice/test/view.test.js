@@ -29,9 +29,11 @@ test('every state in which the user waits moves and shows the time', () => {
   expect(view(SCREENS.working)).toMatchObject({ motion: 'orbit', clock: true })
 })
 
-test('a tap is offered only where it works', () => {
-  expect(view({ ...chat, state: 'busy', step: STEPS.recognize }).hint).toBe('')
-  expect(view({ ...chat, state: 'busy', step: STEPS.summarize }).hint).toBe('Tap to speak')
+test('the next phrase can be said at any step', () => {
+  for (const step of Object.values(STEPS)) expect(view({ ...chat, state: 'busy', step }).hint).toBe('Tap to speak')
+})
+
+test('without a project a tap leads to the choice of one', () => {
   expect(view(SCREENS.noProject).hint).toBe('Tap to choose a project')
 })
 
