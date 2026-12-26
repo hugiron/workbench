@@ -22,6 +22,7 @@ services/openchamber/README.md  → setting up OpenChamber after the installatio
 services/openchamber/Dockerfile → OpenChamber image with Claude Code
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/caddy/                 → project picker for VS Code
+services/backlog/Dockerfile     → backlog-mcp image with a fix for the login through Cloudflare
 AGENTS.md                       → rules for changing this repository
 ```
 
@@ -158,7 +159,7 @@ just run
 Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
 
 To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
-the Cloudflare tunnel is in `docker-compose.yml`.
+backlog-mcp is in `services/backlog/Dockerfile`, the version of the Cloudflare tunnel is in `docker-compose.yml`.
 
 **`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
