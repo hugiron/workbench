@@ -1,16 +1,17 @@
 import { connectHost } from '@openchamber/sdk'
 import { RATE, loudness, toPcm16 } from './audio.js'
-import { isRunning } from './chats.js'
-import { createPicker } from './picker.js'
+import { isRunning, titleOf } from './chats.js'
 import { NO_PROJECT, asSnapshot, remember } from './loose.js'
-import { newChatPlace, placeName } from './place.js'
+import { newChatPlace, ownerOf } from './place.js'
+import { createRail } from './rail.js'
 import { speakInParts } from './speaker.js'
 import * as speech from './speech.js'
-import { createTiming, describeTiming } from './timing.js'
+import { createTiming } from './timing.js'
 import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
 
 const RECORD_MAX_MS = 5 * 60_000
 const KEEP_VOICE_MS = 4 * 60_000   // OpenChamber stops the service, and the voice with it, after ten minutes without requests
+const LOOSE_REFRESH_MS = 10_000
 const WATCHED_MAX = 30   // projects; OpenChamber allows 32 subscriptions
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
@@ -19,7 +20,7 @@ const byId = (id) => document.getElementById(id)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let opened = null       // the chat that is open in OpenChamber
-let picked = null       // chosen on this page instead: { name, chat: { id, title, busy } } or { name, directory or project } for a new chat
+let picked = null       // chosen on this page instead: { projectId, name, chat: { id, title, busy } }, for a new chat { projectId, name, directory }
 let directory = null    // the folder chosen in OpenChamber
 let projects = []
 let worktrees = []
@@ -61,17 +62,19 @@ function chat() {
   if (!picked.chat) return null
   const { id, title, busy } = picked.chat
   const known = record(id)
-  return { id, title: known?.title ?? title, busy: busy ?? isRunning(known) }
+  return { id, title: titleOf(known) ?? title, busy: busy ?? isRunning(known) }
 }
 
 /** Where a new chat would start. */
 const place = () => picked && !picked.chat ? picked : newChatPlace({ directory, projects, worktrees })
 
-/** The name of the project in use, or an empty string. */
-function projectName() {
-  if (picked) return picked.name
-  const owner = opened && projects.find(({ id }) => id === record(opened.id)?.projectId)
-  return owner?.name ?? place()?.name ?? (opened ? NO_PROJECT.name : '')
+/** { projectId, name } of the project in use, or null if none is chosen. */
+function project() {
+  if (picked) return picked
+  if (!opened) return place()
+  const owner = projects.find(({ id }) => id === record(opened.id)?.projectId)
+  if (owner) return { projectId: owner.id, name: owner.name }
+  return (directory && ownerOf(directory, projects, worktrees)) || { projectId: NO_PROJECT.id, name: NO_PROJECT.name }
 }
 
 /** Moments when the phrase is on its way to a chat, so the chat must not change. */
@@ -91,7 +94,6 @@ function show(text, tone = '') {
 }
 
 const orb = byId('main')
-const part = (name) => orb.querySelector(`.${name}`)
 
 function render() {
   const now = view({ state, step, hasSession: Boolean(chat()), place: place()?.name, agentBusy: chat()?.busy, queued: Boolean(queued) })
@@ -102,27 +104,30 @@ function render() {
     since = Date.now()
     orb.dataset.tone = now.tone
     orb.dataset.motion = now.motion
-    part('icon').innerHTML = icon(now.icon)
-    part('title').textContent = now.title
-    part('hint').textContent = now.hint
+    byId('icon').innerHTML = icon(now.icon)
+    byId('title').textContent = now.title
+    byId('hint').textContent = now.hint
+    orb.setAttribute('aria-label', [now.title, now.hint].filter(Boolean).join('. '))
     setLevel(0)
   }
   tick()
   renderButtons()
-  byId('project').textContent = projectName()
-  byId('dialog').textContent = chat()?.title ?? 'New chat'
-  byId('choose').disabled = byId('open').disabled = isLocked()
+  const dialog = chat()?.title ?? 'New chat'
+  byId('project').textContent = byId('place').textContent = project()?.name ?? ''
+  byId('dialog').textContent = byId('current').textContent = dialog
   byId('open').hidden = !chat()
+  byId('open').disabled = byId('context').disabled = byId('rail').inert = isLocked()
   const answers = [...unheard].filter((id) => record(id)?.inWork).length
-  byId('answers').textContent = answers || ''
-  picker.update()
+  byId('answers').textContent = answers ? `${answers} new` : ''
+  rail.follow(project()?.projectId ?? null)
+  rail.update()
 }
 
 /** The clock and the warning are what tells a long step from a stuck one. */
 function tick() {
   const seconds = (Date.now() - since) / 1000
-  part('clock').textContent = JSON.parse(shown).clock && seconds >= 1 ? clock(seconds) : ''
-  if (state === 'busy' && seconds >= SLOW_AFTER_S) part('hint').textContent = 'Longer than usual'
+  byId('clock').textContent = JSON.parse(shown).clock && seconds >= 1 ? clock(seconds) : ''
+  if (state === 'busy' && seconds >= SLOW_AFTER_S) byId('hint').textContent = 'Longer than usual'
 }
 setInterval(tick, 1000)
 
@@ -139,11 +144,11 @@ function renderButtons() {
   if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
   else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything])
   else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(''); render() }])
-  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', 'sound', repeat], ['More details', 'more', 'more', details])
+  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', '', repeat], ['More', 'more', '', details])
   const next = buttons.map(([text]) => text).join()
   if (next === shownButtons) return
   shownButtons = next
-  byId('more').replaceChildren(...buttons.map(([text, image, kind, action]) => {
+  byId('dock').replaceChildren(...buttons.map(([text, image, kind, action]) => {
     const button = document.createElement('button')
     button.type = 'button'
     button.dataset.kind = kind
@@ -162,23 +167,23 @@ function fail(error) {
 
 // ---- choice of the chat
 
-const picker = createPicker(byId('picker'), {
+const rail = createRail(byId('rail'), {
   read: () => ({
     projects: [...projects, NO_PROJECT],
     snapshots,
     unheard,
-    current: chat()?.id,
+    current: chat()?.id ?? null,
+    newIn: chat() ? null : project()?.projectId ?? null,
   }),
-  onChat: ({ id, title, name }) => { if (id !== chat()?.id) use({ name, chat: { id, title } }) },
-  onNew: ({ id, directory, name }) => use(id === NO_PROJECT.id ? { name, project: id } : { name, directory }),
+  onChat: ({ id, title, project }) => { if (id !== chat()?.id) use({ projectId: project.id, name: project.name, chat: { id, title } }) },
+  onNew: ({ id, directory, name }) => use({ projectId: id, name, directory }),
+  onProject: (id) => { if (id === NO_PROJECT.id) void refreshLoose() },
 })
-byId('choose').innerHTML = `${icon('folder')}Choose project<span id="answers" aria-label="New answers"></span>`
-byId('choose').onclick = () => {
-  unlock()
-  picker.open()
-  void refreshLoose()
-}
-byId('open').innerHTML = `${icon('chat')}Open chat`
+setInterval(() => { if (rail.shownId === NO_PROJECT.id) void refreshLoose() }, LOOSE_REFRESH_MS)
+byId('rail').addEventListener('click', unlock)
+byId('context').onclick = () => { unlock(); rail.open() }
+for (const element of document.querySelectorAll('.chevron')) element.innerHTML = icon('chevron')
+byId('open').innerHTML = `${icon('open')}Open chat`
 byId('open').onclick = () => { host.openSession(chat().id).catch(fail) }
 
 function setLoose(next) {
@@ -201,7 +206,7 @@ async function refreshLoose() {
 
 function use(next) {
   if (announcing) unheard.add(announcing)
-  if (!picked && opened && projectName() === NO_PROJECT.name) rememberLoose(opened)   // to be able to come back
+  if (!picked && opened && project().projectId === NO_PROJECT.id) rememberLoose(opened)   // to be able to come back
   run++
   stopPlaying()
   picked = next
@@ -218,7 +223,6 @@ function forgetAnswer() {
   last = null
   waitingTurn = false
   timing.cancel()
-  byId('timing').textContent = ''
 }
 
 // ---- service
@@ -315,7 +319,6 @@ function reportTiming() {
   timing.mark('Voice')
   const steps = timing.finish()
   if (!steps) return
-  byId('timing').textContent = describeTiming(steps)
   service('/timing', { bytes: new TextEncoder().encode(JSON.stringify(steps)) }).catch((error) => console.error('timing:', error))
 }
 
@@ -497,14 +500,14 @@ async function sendPrompt(phrase) {
   set('busy', STEPS.send)
   sending = true
   try {
-    const query = { key: phrase.key, ...(target ? { session: target.id } : place().project ? { project: place().project } : { directory: place().directory }) }
+    const query = { key: phrase.key, ...(target ? { session: target.id } : place().projectId === NO_PROJECT.id ? { project: NO_PROJECT.id } : { directory: place().directory }) }
     const { sessionId } = await service('/prompt', { bytes: new TextEncoder().encode(phrase.text), responseType: 'bytes', query })
       .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
     if (mine !== run) return
     if (!target) {
-      const isLoose = place().project === NO_PROJECT.id
-      picked = { name: projectName(), chat: { id: sessionId, title: phrase.text } }
-      if (isLoose) rememberLoose(picked.chat)
+      const { projectId, name } = place()
+      picked = { projectId, name, chat: { id: sessionId, title: phrase.text } }
+      if (projectId === NO_PROJECT.id) rememberLoose(picked.chat)
     }
     if (picked) picked.chat.busy = true
     queued = null
@@ -530,7 +533,7 @@ async function sendPrompt(phrase) {
 
 byId('main').onclick = () => {
   unlock()
-  if (state === 'idle' && !chat() && !place()) return picker.open()
+  if (state === 'idle' && !chat() && !place()) return rail.chooseProject()
   if (state === 'recording') return void stopRecording()
   if (isLocked()) return
   if (state === 'blocked') return unblock()
@@ -538,7 +541,14 @@ byId('main').onclick = () => {
   void startRecording()
 }
 
-host.onReady((context) => { document.documentElement.dataset.theme = context.theme.mode })
+host.onReady(({ theme }) => {
+  const root = document.documentElement
+  root.dataset.theme = theme.mode
+  const { background, foreground, muted, font } = theme.tokens ?? {}
+  for (const [name, value] of Object.entries({ bg: background, ink: foreground, sub: muted, font })) {
+    if (value) root.style.setProperty(`--${name}`, value)
+  }
+})
 host.onDirectory((next) => {
   if (next === directory) return
   directory = next
@@ -550,7 +560,7 @@ host.onProjects(async (snapshot) => {
   render()
   watchChats()
   const lists = await Promise.all(projects.map(({ id, name }) => host.listWorktrees(id)
-    .then((list) => list.worktrees.map((worktree) => ({ ...worktree, project: name })))
+    .then((list) => list.worktrees.map((worktree) => ({ ...worktree, project: { id, name } })))
     .catch((error) => { console.error('worktrees:', error); return [] })))
   if (projects !== snapshot.projects) return
   worktrees = lists.flat()

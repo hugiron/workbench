@@ -18,3 +18,6 @@ export function chatsInWork(records, unheard) {
     .filter((record) => record.inWork && !record.parentId && !record.archivedAt)
     .sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt)
 }
+
+/** OpenChamber gives the id as the title until the chat has one. */
+export const titleOf = (chat) => chat?.title && chat.title !== chat.id ? chat.title : undefined

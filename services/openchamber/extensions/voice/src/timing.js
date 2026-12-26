@@ -24,9 +24,3 @@ export function createTiming(now = () => performance.now()) {
     get running() { return Boolean(steps) },
   }
 }
-
-export function describeTiming(steps) {
-  const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
-  const total = steps.reduce((sum, { ms }) => sum + ms, 0)
-  return [`Answered in ${seconds(total)}`, ...steps.map(({ name, ms }) => `${name} ${seconds(ms)}`)].join(' · ')
-}

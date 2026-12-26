@@ -3,14 +3,15 @@
 const trim = (path) => path.replace(/(?<=.)\/+$/, '')
 const holds = (parent, folder) => folder === trim(parent) || folder.startsWith(`${trim(parent)}/`)
 
-/** The name of the nearest project or worktree a folder belongs to, or null. A worktree can be outside of its project. */
-export function placeName(directory, projects, worktrees = []) {
+/** { projectId, name } of the nearest project or worktree a folder belongs to, or null. A worktree can be outside of its project. */
+export function ownerOf(directory, projects, worktrees = []) {
   const folder = trim(directory)
-  const named = [
-    ...projects,
-    ...worktrees.map(({ directory, name, project }) => ({ directory, name: `${project}, ${name}` })),
+  const owners = [
+    ...projects.map(({ id, name, directory }) => ({ projectId: id, name, directory })),
+    ...worktrees.map(({ directory, name, project }) => ({ projectId: project.id, name: `${project.name}, ${name}`, directory })),
   ]
-  return named.filter((entry) => holds(entry.directory, folder)).sort((a, b) => trim(b.directory).length - trim(a.directory).length)[0]?.name ?? null
+  const [nearest] = owners.filter((entry) => holds(entry.directory, folder)).sort((a, b) => trim(b.directory).length - trim(a.directory).length)
+  return nearest ? { projectId: nearest.projectId, name: nearest.name } : null
 }
 
 /**
@@ -18,7 +19,9 @@ export function placeName(directory, projects, worktrees = []) {
  * OpenChamber gives a folder of its own when no project is chosen there.
  */
 export function newChatPlace({ directory, projects, worktrees }) {
-  const name = directory && placeName(directory, projects, worktrees)
-  if (name) return { directory, name }
-  return projects.length === 1 ? { directory: projects[0].directory, name: projects[0].name } : null
+  const owner = directory && ownerOf(directory, projects, worktrees)
+  if (owner) return { directory, ...owner }
+  if (projects.length !== 1) return null
+  const [{ id, name, directory: only }] = projects
+  return { directory: only, projectId: id, name }
 }

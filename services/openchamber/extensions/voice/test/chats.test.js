@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { chatStatus, chatsInWork } from '../src/chats.js'
+import { chatStatus, chatsInWork, titleOf } from '../src/chats.js'
 
 const chat = (id, more) => ({ id, title: id, parentId: null, archivedAt: null, inWork: true, activity: 'idle', updatedAt: 1, ...more })
 
@@ -19,4 +19,10 @@ test('a chat says what happens in it', () => {
   expect(text({ activity: 'retrying' })).toBe('Working')
   expect(text({}, ['a'])).toBe('New answer')
   expect(text({ activity: 'unknown' })).toBe('Ready')
+})
+
+test('an id is not a title', () => {
+  expect(titleOf({ id: 'ses_1', title: 'ses_1' })).toBeUndefined()
+  expect(titleOf({ id: 'ses_1', title: 'Trip' })).toBe('Trip')
+  expect(titleOf(undefined)).toBeUndefined()
 })

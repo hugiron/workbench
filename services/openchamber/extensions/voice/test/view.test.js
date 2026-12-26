@@ -19,9 +19,9 @@ test('screens can be told apart without color and without reading', () => {
   expect(new Set(looks).size).toBe(looks.length)
 })
 
-test('color says who acts: red records, green speaks, amber waits for the user, violet works', () => {
+test('color says who acts: red records, green speaks, amber waits for the user, work is quiet', () => {
   const tones = Object.fromEntries(Object.entries(SCREENS).map(([name, screen]) => [name, view(screen).tone]))
-  expect(tones).toEqual({ ready: 'blue', noProject: 'blue', opening: 'red', recording: 'red', busy: 'violet', working: 'violet', speaking: 'green', blocked: 'amber', queued: 'amber' })
+  expect(tones).toEqual({ ready: 'ink', noProject: 'ink', opening: 'red', recording: 'red', busy: 'quiet', working: 'quiet', speaking: 'green', blocked: 'amber', queued: 'amber' })
 })
 
 test('every state in which the user waits moves and shows the time', () => {
@@ -36,7 +36,7 @@ test('a tap is offered only where it works', () => {
 })
 
 test('without a chat the screen says that a new one starts', () => {
-  expect(view({ ...chat, hasSession: false, place: 'Shop' })).toMatchObject({ tone: 'blue', title: 'Tap to speak', hint: 'Starts a new chat' })
+  expect(view({ ...chat, hasSession: false, place: 'Shop' })).toMatchObject({ tone: 'ink', title: 'Tap to speak', hint: 'Starts a new chat' })
 })
 
 test('a phrase that was not sent can be sent while the agent works', () => {
@@ -44,7 +44,7 @@ test('a phrase that was not sent can be sent while the agent works', () => {
 })
 
 test('every icon is drawn', () => {
-  for (const name of [...Object.values(SCREENS).map((screen) => view(screen).icon), ...Object.values(STEPS).map((step) => step.icon), 'close', 'stop', 'trash', 'repeat', 'more', 'folder', 'back', 'plus']) {
+  for (const name of [...Object.values(SCREENS).map((screen) => view(screen).icon), ...Object.values(STEPS).map((step) => step.icon), 'close', 'stop', 'trash', 'repeat', 'more', 'folder', 'chevron', 'open', 'plus']) {
     expect(icon(name)).toMatch(/^<svg.*<(path|rect)/)
   }
 })
