@@ -1,0 +1,5 @@
+node_modules/
+page/
+service/
+__pycache__/
+.venv/

@@ -1,17 +1,18 @@
 # Setting up OpenChamber
 
 Go through these steps after installing the stack ([main README](../../README.md)). They are done by hand in OpenChamber, at
-`https://agent.<tailnet>.ts.net`. Steps 1–3 set up OpenChamber for all projects, step 4 adds a project. The results are kept
+`https://agent.<tailnet>.ts.net`. Steps 1–4 set up OpenChamber for all projects, step 5 adds a project. The results are kept
 in Docker volumes, so an update or `just run` does not reset them.
 
 | Step | Repeat | Your choice |
 |---|---|---|
 | [1. LLM provider](#1-llm-provider) | once | API key or Claude subscription |
 | [2. Voice input](#2-voice-input) | once | speech model, sending without a check |
-| [3. Backlog rules](#3-backlog-rules) | once, and after a backlog-mcp update | |
-| [4. Project](#4-project) | for each project | repository, language of the tasks |
+| [3. Voice mode](#3-voice-mode) (optional) | once | voice of the answers |
+| [4. Backlog rules](#4-backlog-rules) | once, and after a backlog-mcp update | |
+| [5. Project](#5-project) | for each project | repository, language of the tasks |
 
-Steps 1–3 need no project: use **+** in the **Chats** section of the sidebar to open a chat.
+Steps 1–4 need no project: use **+** in the **Chats** section of the sidebar to open a chat.
 
 ## 1. LLM provider
 
@@ -50,7 +51,31 @@ Models:
 **Check:** press the microphone in the message field, allow access to it in the browser and say a phrase. The text appears
 after you stop recording, not while you speak. The keyboard shortcut is **Voice input** in **Settings → Shortcuts**.
 
-## 3. Backlog rules
+## 3. Voice mode
+
+Talk to the agent without a keyboard: **Voice** in the **Pages** section of the sidebar is one large button. It sends what you say to
+the chat you opened last and speaks a short summary of the answer. The extension is installed and approved by `just run`.
+
+1. In **Settings → Extensions → Voice**, choose **Voice of the answers**. The answers are spoken in the language of the voice:
+
+   | Voice | Notes |
+   |---|---|
+   | **TeraTTSv2**, male or female | recommended for Russian, the only language it speaks; about 1.3 GB on disk, 2.3 GB of memory while in use |
+   | The voice installed in **Settings → Voice** | for other languages: download a voice there first |
+
+2. Open a chat, then **Voice**. The first time it downloads the chosen voice and, if you skipped step 2, the speech recognition
+   model. The progress is shown under the button.
+3. Tap the button, allow the microphone and speak. Tap again to send.
+
+Speech is recognized and synthesized on the server. The summaries are written by the Small Model, so your answers also go to its
+provider. Permission requests and questions of the agent are read aloud, but you answer them on the screen.
+
+**Check:** say a phrase and send it. The button shows **Working** while the agent works, then you hear the answer.
+
+If you remove the extension, `just run` does not bring it back. To add it again, use the folder `/opt/workbench/extensions/voice` in
+**Settings → Extensions**.
+
+## 4. Backlog rules
 
 The rules tell the agents to search the backlog before a task, file and claim tasks, and save agreements as notes. Open a
 chat with a Claude Agent model and run:
@@ -71,7 +96,7 @@ grep -c BACKLOG_START "$CLAUDE_CONFIG_DIR/CLAUDE.md"
 To add your own rules for all projects, create `services/openchamber/opencode/AGENTS.md` in this repository and run
 `just run`.
 
-## 4. Project
+## 5. Project
 
 1. Clone the repository in the OpenChamber or VS Code terminal, one folder per project:
 

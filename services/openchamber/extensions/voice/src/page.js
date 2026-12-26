@@ -1,0 +1,415 @@
+import { connectHost } from '@openchamber/sdk'
+import { RATE, loudness, toPcm16 } from './audio.js'
+import * as speech from './speech.js'
+import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
+
+const RECORD_MAX_MS = 5 * 60_000
+const NO_SUMMARY = 'No summary this time, reading the answer itself.'
+
+const host = connectHost()
+const byId = (id) => document.getElementById(id)
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+let session = null      // the chat that is open in OpenChamber
+let state = 'idle'      // idle | opening | recording | busy | speaking | blocked
+let step = null         // one of STEPS in the busy state
+let since = 0           // when the screen began to show the present state
+let shown = ''          // what the screen shows, to leave running animations alone
+let audio = null        // one AudioContext, unlocked by the first tap, so that later answers can play by themselves
+let recording = null
+let playing = null
+let queued = null       // a phrase that waits for the agent or for a tap
+let waitingTurn = false // an answer came while the user was speaking
+let last = null         // { reply, spoken } of the last answer
+let run = 0             // a new action makes older asynchronous work stop
+
+const MESSAGES = {
+  SESSION_BUSY: 'The agent is still working.',
+  NO_SESSION: 'Open a chat first, then come back to this page.',
+  NO_MODEL: 'No Small Model is selected in the settings.',
+  DENIED: 'No access to the microphone.',
+  NOT_FOUND: 'No microphone found.',
+  NOT_GRANTED: 'The extension has not been given its permissions.',
+  NO_SERVICE: 'The extension has not been given its permissions.',
+  UNSUPPORTED: 'This browser or OpenChamber version does not support recording.',
+}
+const explain = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Something went wrong.'
+
+// ---- screen
+
+function set(next, nextStep) {
+  state = next
+  if (nextStep) step = nextStep
+  render()
+}
+
+function show(text, tone = '') {
+  byId('text').textContent = text
+  byId('text').dataset.tone = tone
+}
+
+const orb = byId('main')
+const part = (name) => orb.querySelector(`.${name}`)
+
+function render() {
+  const now = view({ state, step, hasSession: Boolean(session), agentBusy: session?.busy, queued: Boolean(queued) })
+  document.documentElement.dataset.state = state !== 'idle' ? state : session?.busy ? 'working' : queued ? 'queued' : 'idle'
+  const next = JSON.stringify(now)
+  if (next !== shown) {
+    shown = next
+    since = Date.now()
+    orb.dataset.tone = now.tone
+    orb.dataset.motion = now.motion
+    part('icon').innerHTML = icon(now.icon)
+    part('title').textContent = now.title
+    part('hint').textContent = now.hint
+    setLevel(0)
+  }
+  tick()
+  renderButtons()
+}
+
+/** The clock and the warning are what tells a long step from a stuck one. */
+function tick() {
+  const seconds = (Date.now() - since) / 1000
+  part('clock').textContent = JSON.parse(shown).clock && seconds >= 1 ? clock(seconds) : ''
+  if (state === 'busy' && seconds >= SLOW_AFTER_S) part('hint').textContent = 'Longer than usual'
+}
+setInterval(tick, 1000)
+
+function setLevel(level, bars) {
+  orb.style.setProperty('--level', level.toFixed(3))
+  orb.querySelectorAll('.bars path').forEach((bar, index) => {
+    if (bars) bar.style.setProperty('--bar', bars[index].toFixed(3))
+  })
+}
+
+let shownButtons = ''
+function renderButtons() {
+  const buttons = []
+  if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
+  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything])
+  else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(''); render() }])
+  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', 'sound', repeat], ['More details', 'more', 'more', details])
+  const next = buttons.map(([text]) => text).join()
+  if (next === shownButtons) return
+  shownButtons = next
+  byId('more').replaceChildren(...buttons.map(([text, image, kind, action]) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.kind = kind
+    button.innerHTML = icon(image)
+    button.append(text)
+    button.onclick = () => { unlock(); void action() }
+    return button
+  }))
+}
+
+function fail(error) {
+  console.error(error)
+  show(explain(error), 'error')
+  set('idle')
+}
+
+// ---- service
+
+async function service(path, { bytes, responseType, method = 'POST', query } = {}) {
+  const answer = await host.serviceRequest({ method, path, ...(query && { query }), ...(bytes && { bytes }), ...(responseType && { responseType }) })
+  const text = () => typeof answer.body === 'string' ? answer.body : new TextDecoder().decode(answer.bytes)
+  if (answer.status !== 200) {
+    let message
+    try { message = JSON.parse(text()).error } catch { /* not JSON */ }
+    throw new Error(message ?? 'The voice service did not answer.')
+  }
+  return responseType === 'bytes' ? answer.bytes : JSON.parse(text())
+}
+
+// ---- playback
+
+function unlock() {
+  audio ??= new AudioContext()
+  if (audio.state !== 'running') audio.resume().catch(() => {})
+}
+
+function stopPlaying() {
+  if (!playing) return
+  playing.onended = null
+  playing.stop()
+  playing = null
+}
+
+function stopEverything() {
+  run++
+  stopPlaying()
+  set('idle')
+}
+
+async function say(text, note) {
+  const mine = ++run
+  stopPlaying()
+  show(note ? `${note}\n${text}` : text)
+  set('busy', STEPS.voice)
+  try {
+    const wav = await service('/speak', { bytes: new TextEncoder().encode(text), responseType: 'bytes' })
+    if (mine !== run) return
+    audio ??= new AudioContext()
+    const buffer = await audio.decodeAudioData(wav.slice().buffer)
+    if (mine !== run) return
+    play(buffer, mine)
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
+}
+
+async function play(buffer, mine) {
+  await Promise.race([audio.resume().catch(() => {}), sleep(1500)])
+  if (mine !== run) return
+  if (audio.state !== 'running') {   // the browser wants a tap first
+    blockedBuffer = buffer
+    return set('blocked')
+  }
+  playing = audio.createBufferSource()
+  playing.buffer = buffer
+  const analyser = audio.createAnalyser()
+  analyser.fftSize = 256
+  playing.connect(analyser).connect(audio.destination)
+  playing.onended = () => {
+    playing = null
+    if (mine === run) set('idle')
+  }
+  playing.start()
+  set('speaking')
+  followSound(playing, analyser)
+}
+let blockedBuffer = null
+
+/** The rings and the bars move with the voice that is heard, so they stop when it stops. */
+function followSound(source, analyser) {
+  const spectrum = new Uint8Array(analyser.frequencyBinCount)
+  const draw = () => {
+    if (playing !== source || state !== 'speaking') return
+    analyser.getByteFrequencyData(spectrum)
+    const band = (from, to) => spectrum.slice(from, to).reduce((sum, value) => sum + value, 0) / (to - from) / 255
+    const low = band(1, 4), middle = band(4, 9), high = band(9, 20)
+    setLevel(Math.min(1, middle * 1.3), [high, middle, low, middle, high])
+    setTimeout(draw, 80)
+  }
+  draw()
+}
+
+// ---- answers of the agent
+
+async function announce() {
+  waitingTurn = false
+  const mine = ++run
+  try {
+    const turn = await service('/turn', { method: 'GET', query: { session: session.id } })
+    if (mine !== run || !turn?.content) return
+    const { language } = await service('/voice', { method: 'GET' })
+    if (mine !== run) return
+    if (turn.content.type !== 'turn-finished') {
+      const notice = speech.describeEvent(turn.content)
+      show(notice)
+      set('busy', STEPS.voice)
+      const text = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(notice))
+      return void (mine === run && await say(text ?? notice))
+    }
+    const { reply } = turn.content
+    if (!reply.trim()) return
+    let spoken = speech.cleanForSpeech(reply)
+    let note
+    if (speech.needsSummary(reply, language)) {
+      set('busy', STEPS.summarize)
+      const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
+      spoken = summary ?? speech.fallbackSpeech(reply)
+      if (!summary) note = NO_SUMMARY
+      if (mine !== run) return
+    }
+    last = { reply, spoken }
+    await say(spoken, note)
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
+}
+
+async function ask(system, prompt) {
+  try {
+    const { text } = await host.generate({ system, prompt, maxOutputTokens: 1500 })
+    return speech.cleanForSpeech(text) || null
+  } catch (error) {
+    console.error('small model:', error)
+    return null
+  }
+}
+
+function nothingYet() {
+  show('There is no answer to repeat yet.')
+  set('idle')
+}
+
+const repeat = () => last ? say(last.spoken) : nothingYet()
+
+async function details() {
+  if (!last) return nothingYet()
+  const { reply, spoken } = last
+  const mine = ++run
+  stopPlaying()
+  set('busy', STEPS.details)
+  try {
+    const { language } = await service('/voice', { method: 'GET' })
+    const text = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, spoken))
+    if (mine === run) await say(text ?? speech.fallbackSpeech(reply), text ? undefined : NO_SUMMARY)
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
+}
+
+// ---- recording
+
+async function startRecording() {
+  const mine = ++run
+  stopPlaying()
+  set('opening')
+  try {
+    const microphone = await host.openMicrophone()
+    if (mine !== run) return microphone.close()
+    const source = audio.createMediaStreamSource(microphone.stream)
+    const processor = audio.createScriptProcessor(4096, 1, 1)
+    const chunks = []
+    processor.onaudioprocess = ({ inputBuffer }) => {
+      const chunk = inputBuffer.getChannelData(0).slice()
+      chunks.push(chunk)
+      setLevel(Math.min(1, loudness(chunk) * 8))
+    }
+    source.connect(processor)
+    processor.connect(audio.destination)   // it stays silent: the output buffer is never filled
+    recording = {
+      chunks,
+      timer: setTimeout(stopRecording, RECORD_MAX_MS),
+      close() {
+        clearTimeout(this.timer)
+        processor.onaudioprocess = null
+        source.disconnect()
+        processor.disconnect()
+        microphone.close()
+      },
+    }
+    microphone.onEnded(() => { if (recording) void stopRecording() })
+    show('')
+    set('recording')
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
+}
+
+function cancelRecording() {
+  recording?.close()
+  recording = null
+  run++
+  set('idle')
+  if (waitingTurn) void announce()
+}
+
+async function stopRecording() {
+  const current = recording
+  if (!current) return
+  recording = null
+  const mine = ++run
+  set('busy', STEPS.recognize)
+  await sleep(300)   // the last words are still on the way
+  current.close()
+  try {
+    const pcm = toPcm16(current.chunks, audio.sampleRate)
+    const { text } = pcm.length < RATE / 2 ? { text: '' } : await service('/transcribe', { bytes: pcm, responseType: 'bytes' }).then((bytes) => JSON.parse(new TextDecoder().decode(bytes)))
+    if (mine !== run) return
+    if (!text) {
+      show('Did not hear anything.')
+      set('idle')
+      return void (waitingTurn && announce())
+    }
+    const command = speech.mayBeCommand(text) ? speech.parseCommand(await ask(speech.TRANSLATE_SYSTEM, speech.phrasePrompt(text))) : null
+    if (mine !== run) return
+    if (command === 'details') return void details()
+    if (command === 'repeat') return void repeat()
+    // The user has not heard the new answer yet, so the phrase waits for a tap after it
+    if (waitingTurn) {
+      queued = text
+      return void announce()
+    }
+    await sendPrompt(text)
+  } catch (error) {
+    if (mine === run) fail(error)
+  }
+}
+
+async function sendPrompt(text) {
+  const mine = ++run
+  show(`“${text}”`)
+  set('busy', STEPS.send)
+  try {
+    const { sent } = await host.prompt({ text, send: true })
+    if (mine !== run) return
+    if (sent !== 'sent') throw new Error(sent === 'no-model' ? 'No model is selected in the chat.' : 'The prompt was not sent.')
+    queued = null
+  } catch (error) {
+    if (mine !== run) return
+    queued = text   // nothing said is lost: it can be sent with one tap
+    if (error?.code !== 'SESSION_BUSY') return fail(error)
+  }
+  set('idle')
+}
+
+// ---- events
+
+byId('main').onclick = () => {
+  unlock()
+  if (!session) return
+  if (state === 'recording') return void stopRecording()
+  if (state === 'opening' || (state === 'busy' && step.final)) return
+  if (state === 'blocked') {
+    const mine = ++run
+    return void play(blockedBuffer, mine)
+  }
+  if (state === 'idle' && queued) return session.busy ? undefined : void sendPrompt(queued)
+  void startRecording()
+}
+
+host.onReady((context) => { document.documentElement.dataset.theme = context.theme.mode })
+host.onSession((next) => {
+  if (next?.id !== session?.id) {
+    last = null
+    queued = null
+    waitingTurn = false
+    show(next?.title ?? '')
+  }
+  session = next
+  render()
+})
+host.onServiceEvent(({ topic, data }) => {
+  if (topic !== 'turn' || !session || data?.sessionId !== session.id) return
+  if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
+  else void announce()
+})
+/** Shows what is still missing until everything is there. Also starts the service: otherwise the first answer would wait for it. */
+async function watchSetup(waited = false) {
+  const lines = []
+  let failed = false
+  for (const [name, path] of [['Speech recognition', '/recognition'], ['Voice', '/voice']]) {
+    try {
+      const { preparing } = await service(path, { method: 'GET' })
+      if (!preparing) continue
+      failed ||= Boolean(preparing.error)
+      lines.push(preparing.error ? `${name} is not installed: ${preparing.error}` : `Downloading ${name.toLowerCase()}: ${preparing.percent}%`)
+    } catch (error) {
+      failed = true
+      lines.push(explain(error))
+    }
+  }
+  if (state === 'idle' && !queued && !last) {
+    if (lines.length) show([...new Set(lines)].join('\n'), failed ? 'error' : '')
+    else if (waited) show('Everything is installed.')
+  }
+  if (lines.length) setTimeout(() => watchSetup(true), 3000)
+}
+void watchSetup()
+render()
