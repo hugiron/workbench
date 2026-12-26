@@ -1,10 +1,9 @@
 import { connectHost } from '@openchamber/sdk'
 import { RATE, loudness, toPcm16 } from './audio.js'
 import * as speech from './speech.js'
+import { SLOW_AFTER_S, STEPS, clock, icon, view } from './view.js'
 
 const RECORD_MAX_MS = 5 * 60_000
-const RECOGNIZING = 'Recognizing…'
-const SENDING = 'Sending…'
 const NO_SUMMARY = 'No summary this time, reading the answer itself.'
 
 const host = connectHost()
@@ -13,7 +12,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let session = null      // the chat that is open in OpenChamber
 let state = 'idle'      // idle | opening | recording | busy | speaking | blocked
-let label = ''          // what the button says in the busy state
+let step = null         // one of STEPS in the busy state
+let since = 0           // when the screen began to show the present state
+let shown = ''          // what the screen shows, to leave running animations alone
 let audio = null        // one AudioContext, unlocked by the first tap, so that later answers can play by themselves
 let recording = null
 let playing = null
@@ -36,39 +37,69 @@ const explain = (error) => MESSAGES[error?.code] ?? error?.message ?? 'Something
 
 // ---- screen
 
-function set(next, text) {
+function set(next, nextStep) {
   state = next
-  if (text !== undefined) label = text
+  if (nextStep) step = nextStep
   render()
 }
 
-const show = (text) => { byId('text').textContent = text }
+function show(text, tone = '') {
+  byId('text').textContent = text
+  byId('text').dataset.tone = tone
+}
+
+const orb = byId('main')
+const part = (name) => orb.querySelector(`.${name}`)
 
 function render() {
-  const waiting = state === 'idle' && queued
-  const working = state === 'idle' && !queued && session?.busy
-  document.documentElement.dataset.state = waiting && !session?.busy ? 'queued' : working || (waiting && session?.busy) ? 'working' : state
-  byId('label').textContent = {
-    idle: !session ? 'Open a chat'
-      : waiting ? (session.busy ? 'Agent is working, phrase is waiting' : 'Send the phrase')
-      : working ? 'Agent is working' : 'Tap and speak',
-    opening: 'Starting the microphone…',
-    recording: 'Listening. Tap to send',
-    busy: label,
-    speaking: 'Speaking. Tap to reply',
-    blocked: 'Tap to listen',
-  }[state]
-  byId('level').style.transform = 'scaleY(0)'
+  const now = view({ state, step, hasSession: Boolean(session), agentBusy: session?.busy, queued: Boolean(queued) })
+  document.documentElement.dataset.state = state !== 'idle' ? state : session?.busy ? 'working' : queued ? 'queued' : 'idle'
+  const next = JSON.stringify(now)
+  if (next !== shown) {
+    shown = next
+    since = Date.now()
+    orb.dataset.tone = now.tone
+    orb.dataset.motion = now.motion
+    part('icon').innerHTML = icon(now.icon)
+    part('title').textContent = now.title
+    part('hint').textContent = now.hint
+    setLevel(0)
+  }
+  tick()
+  renderButtons()
+}
 
+/** The clock and the warning are what tells a long step from a stuck one. */
+function tick() {
+  const seconds = (Date.now() - since) / 1000
+  part('clock').textContent = JSON.parse(shown).clock && seconds >= 1 ? clock(seconds) : ''
+  if (state === 'busy' && seconds >= SLOW_AFTER_S) part('hint').textContent = 'Longer than usual'
+}
+setInterval(tick, 1000)
+
+function setLevel(level, bars) {
+  orb.style.setProperty('--level', level.toFixed(3))
+  orb.querySelectorAll('.bars path').forEach((bar, index) => {
+    if (bars) bar.style.setProperty('--bar', bars[index].toFixed(3))
+  })
+}
+
+let shownButtons = ''
+function renderButtons() {
   const buttons = []
-  if (state === 'recording') buttons.push(['Cancel', cancelRecording])
-  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', stopEverything])
-  else if (waiting) buttons.push(['Delete the phrase', () => { queued = null; show(''); render() }])
-  else if (state === 'idle' && last) buttons.push(['Repeat', repeat], ['More details', details])
-  byId('more').replaceChildren(...buttons.map(([text, action]) => {
+  if (state === 'recording') buttons.push(['Cancel', 'close', 'danger', cancelRecording])
+  else if (state === 'speaking' || state === 'blocked') buttons.push(['Stop', 'stop', 'danger', stopEverything])
+  else if (state === 'idle' && queued) buttons.push(['Delete the phrase', 'trash', 'danger', () => { queued = null; show(''); render() }])
+  else if (state === 'idle' && last) buttons.push(['Repeat', 'repeat', 'sound', repeat], ['More details', 'more', 'more', details])
+  const next = buttons.map(([text]) => text).join()
+  if (next === shownButtons) return
+  shownButtons = next
+  byId('more').replaceChildren(...buttons.map(([text, image, kind, action]) => {
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = text
+    button.dataset.kind = kind
+    button.innerHTML = icon(image)
+    button.append(text)
     button.onclick = () => { unlock(); void action() }
     return button
   }))
@@ -76,7 +107,7 @@ function render() {
 
 function fail(error) {
   console.error(error)
-  show(explain(error))
+  show(explain(error), 'error')
   set('idle')
 }
 
@@ -117,7 +148,7 @@ async function say(text, note) {
   const mine = ++run
   stopPlaying()
   show(note ? `${note}\n${text}` : text)
-  set('busy', 'Preparing the voice…')
+  set('busy', STEPS.voice)
   try {
     const wav = await service('/speak', { bytes: new TextEncoder().encode(text), responseType: 'bytes' })
     if (mine !== run) return
@@ -139,15 +170,32 @@ async function play(buffer, mine) {
   }
   playing = audio.createBufferSource()
   playing.buffer = buffer
-  playing.connect(audio.destination)
+  const analyser = audio.createAnalyser()
+  analyser.fftSize = 256
+  playing.connect(analyser).connect(audio.destination)
   playing.onended = () => {
     playing = null
     if (mine === run) set('idle')
   }
   playing.start()
   set('speaking')
+  followSound(playing, analyser)
 }
 let blockedBuffer = null
+
+/** The rings and the bars move with the voice that is heard, so they stop when it stops. */
+function followSound(source, analyser) {
+  const spectrum = new Uint8Array(analyser.frequencyBinCount)
+  const draw = () => {
+    if (playing !== source || state !== 'speaking') return
+    analyser.getByteFrequencyData(spectrum)
+    const band = (from, to) => spectrum.slice(from, to).reduce((sum, value) => sum + value, 0) / (to - from) / 255
+    const low = band(1, 4), middle = band(4, 9), high = band(9, 20)
+    setLevel(Math.min(1, middle * 1.3), [high, middle, low, middle, high])
+    setTimeout(draw, 80)
+  }
+  draw()
+}
 
 // ---- answers of the agent
 
@@ -162,7 +210,7 @@ async function announce() {
     if (turn.content.type !== 'turn-finished') {
       const notice = speech.describeEvent(turn.content)
       show(notice)
-      set('busy', 'Preparing the voice…')
+      set('busy', STEPS.voice)
       const text = await ask(speech.noticeSystem(speech.languageName(language)), speech.noticePrompt(notice))
       return void (mine === run && await say(text ?? notice))
     }
@@ -171,7 +219,7 @@ async function announce() {
     let spoken = speech.cleanForSpeech(reply)
     let note
     if (speech.needsSummary(reply, language)) {
-      set('busy', 'Preparing a summary…')
+      set('busy', STEPS.summarize)
       const summary = await ask(speech.summarySystem(speech.languageName(language)), speech.summaryPrompt(reply))
       spoken = summary ?? speech.fallbackSpeech(reply)
       if (!summary) note = NO_SUMMARY
@@ -206,7 +254,7 @@ async function details() {
   const { reply, spoken } = last
   const mine = ++run
   stopPlaying()
-  set('busy', 'Preparing the details…')
+  set('busy', STEPS.details)
   try {
     const { language } = await service('/voice', { method: 'GET' })
     const text = await ask(speech.detailsSystem(speech.languageName(language)), speech.detailsPrompt(reply, spoken))
@@ -231,7 +279,7 @@ async function startRecording() {
     processor.onaudioprocess = ({ inputBuffer }) => {
       const chunk = inputBuffer.getChannelData(0).slice()
       chunks.push(chunk)
-      byId('level').style.transform = `scaleY(${Math.min(1, loudness(chunk) * 6)})`
+      setLevel(Math.min(1, loudness(chunk) * 8))
     }
     source.connect(processor)
     processor.connect(audio.destination)   // it stays silent: the output buffer is never filled
@@ -267,7 +315,7 @@ async function stopRecording() {
   if (!current) return
   recording = null
   const mine = ++run
-  set('busy', RECOGNIZING)
+  set('busy', STEPS.recognize)
   await sleep(300)   // the last words are still on the way
   current.close()
   try {
@@ -297,7 +345,7 @@ async function stopRecording() {
 async function sendPrompt(text) {
   const mine = ++run
   show(`“${text}”`)
-  set('busy', SENDING)
+  set('busy', STEPS.send)
   try {
     const { sent } = await host.prompt({ text, send: true })
     if (mine !== run) return
@@ -317,7 +365,7 @@ byId('main').onclick = () => {
   unlock()
   if (!session) return
   if (state === 'recording') return void stopRecording()
-  if (state === 'opening' || (state === 'busy' && label === RECOGNIZING) || (state === 'busy' && label === SENDING)) return
+  if (state === 'opening' || (state === 'busy' && step.final)) return
   if (state === 'blocked') {
     const mine = ++run
     return void play(blockedBuffer, mine)
@@ -339,7 +387,7 @@ host.onSession((next) => {
 })
 host.onServiceEvent(({ topic, data }) => {
   if (topic !== 'turn' || !session || data?.sessionId !== session.id) return
-  if (state === 'opening' || state === 'recording' || (state === 'busy' && label === RECOGNIZING)) waitingTurn = true
+  if (state === 'opening' || state === 'recording' || (state === 'busy' && step === STEPS.recognize)) waitingTurn = true
   else void announce()
 })
 // The service must run before the first answer, otherwise the first event waits for its start

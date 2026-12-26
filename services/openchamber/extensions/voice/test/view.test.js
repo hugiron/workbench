@@ -1,0 +1,46 @@
+import { expect, test } from 'bun:test'
+import { STEPS, clock, icon, view } from '../src/view.js'
+
+const chat = { state: 'idle', step: STEPS.voice, hasSession: true, agentBusy: false, queued: false }
+const SCREENS = {
+  ready: chat,
+  noChat: { ...chat, hasSession: false },
+  opening: { ...chat, state: 'opening' },
+  recording: { ...chat, state: 'recording' },
+  busy: { ...chat, state: 'busy' },
+  working: { ...chat, agentBusy: true },
+  speaking: { ...chat, state: 'speaking' },
+  blocked: { ...chat, state: 'blocked' },
+  queued: { ...chat, queued: true },
+}
+
+test('screens can be told apart without color and without reading', () => {
+  const looks = Object.values(SCREENS).map((screen) => `${view(screen).icon} ${view(screen).motion}`)
+  expect(new Set(looks).size).toBe(looks.length)
+})
+
+test('color says who acts: red records, green speaks, amber waits for the user, violet works', () => {
+  const tones = Object.fromEntries(Object.entries(SCREENS).map(([name, screen]) => [name, view(screen).tone]))
+  expect(tones).toEqual({ ready: 'blue', noChat: 'gray', opening: 'red', recording: 'red', busy: 'violet', working: 'violet', speaking: 'green', blocked: 'amber', queued: 'amber' })
+})
+
+test('every state in which the user waits moves and shows the time', () => {
+  for (const step of Object.values(STEPS)) expect(view({ ...chat, state: 'busy', step })).toMatchObject({ motion: 'spin', clock: true })
+  expect(view(SCREENS.working)).toMatchObject({ motion: 'orbit', clock: true })
+})
+
+test('a tap is offered only where it works', () => {
+  expect(view({ ...chat, state: 'busy', step: STEPS.recognize }).hint).toBe('')
+  expect(view({ ...chat, state: 'busy', step: STEPS.summarize }).hint).toBe('Tap to speak')
+  expect(view({ ...chat, agentBusy: true, queued: true }).hint).not.toContain('Tap')
+})
+
+test('every icon is drawn', () => {
+  for (const name of [...Object.values(SCREENS).map((screen) => view(screen).icon), ...Object.values(STEPS).map((step) => step.icon), 'close', 'stop', 'trash', 'repeat', 'more']) {
+    expect(icon(name)).toMatch(/^<svg.*<(path|rect)/)
+  }
+})
+
+test('the clock', () => {
+  expect([0, 9.9, 60, 754].map(clock)).toEqual(['0:00', '0:09', '1:00', '12:34'])
+})
