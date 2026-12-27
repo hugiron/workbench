@@ -95,18 +95,18 @@ services:
       - backlog:/data
     restart: unless-stopped
 
-  # Optional: runs GitLab CI jobs on this machine. Every job gets its own container next to the services, not inside this one.
-  # The profile keeps it out of a plain `docker compose up`: `just runner`, a part of `just run`, starts it if it has a token.
+  # Optional: runs CI jobs of any number of GitLab groups on this machine, each job in its own container next to the services.
+  # The profile keeps it out of a plain `docker compose up`: `just runner`, a part of `just run`, starts it if it has tokens.
   gitlab-runner:
     image: gitlab/gitlab-runner:alpine-v19.7.0
     profiles: [runner]
     init: true
     # The runner keeps its ID next to its config. In a volume the ID survives a restart, and GitLab sees the same machine.
-    entrypoint: [sh, -c, "cp /config.toml /etc/gitlab-runner/config.toml && exec gitlab-runner run"]
-    configs:
-      - source: gitlab-runner
-        target: /config.toml
+    entrypoint: [sh, /start/start.sh]
+    environment:
+      GITLAB_RUNNER_TOKENS: ${GITLAB_RUNNER_TOKENS:-}
     volumes:
+      - ./services/gitlab-runner:/start:ro
       - gitlab-runner:/etc/gitlab-runner
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
@@ -165,21 +165,6 @@ configs:
           originRequest:
             access: *access
         - service: http_status:404
-
-  # Jobs get the Docker of this machine, because some of them build images and start containers. It makes them equal to root here.
-  gitlab-runner:
-    content: |
-      concurrent = 2   # jobs at the same time
-
-      [[runners]]
-        name = "workbench"
-        url = "https://gitlab.com"
-        token = "${GITLAB_RUNNER_TOKEN:-}"
-        request_concurrency = 2   # ask GitLab for the next job while the first one runs
-        executor = "docker"
-        [runners.docker]
-          image = "alpine"   # for jobs that do not name an image
-          volumes = ["/var/run/docker.sock:/var/run/docker.sock", "/cache"]
 
   # Tailscale Services: each one gets its own HTTPS name in the tailnet
   tailscale-serve:

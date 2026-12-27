@@ -2,14 +2,14 @@
 run: && key runner tunnel
     docker compose up -d --build --force-recreate --remove-orphans
 
-# Start the optional GitLab runner, or remove it if it has no token in .env. Part of `just run`
+# Start the optional GitLab runner, one for all groups, or remove it if it has no tokens in .env. Part of `just run`
 runner:
     #!/usr/bin/env sh
     set -eu
     compose() { docker compose --profile runner "$@"; }
 
-    token=$(sed -n 's/^GITLAB_RUNNER_TOKEN=//p' .env | tail -n 1 | tr -d "\"' \r")
-    if [ -n "$token" ]; then
+    tokens=$(sed -n 's/^GITLAB_RUNNER_TOKENS=//p' .env | tail -n 1 | tr -d "\"' \r")
+    if [ -n "$tokens" ]; then
         compose up -d --force-recreate gitlab-runner
     elif [ -n "$(compose ps -aq gitlab-runner)" ]; then
         compose rm --stop --force gitlab-runner
