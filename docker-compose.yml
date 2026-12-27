@@ -96,7 +96,7 @@ services:
     restart: unless-stopped
 
   # Optional: runs CI jobs of any number of GitLab groups on this machine, each job in its own container next to the services.
-  # The profile keeps it out of a plain `docker compose up`: `just runner`, a part of `just run`, starts it if it has tokens.
+  # The profile keeps it out of a plain `docker compose up`: `just run` starts it if there are tokens in .env.
   gitlab-runner:
     image: gitlab/gitlab-runner:alpine-v19.7.0
     profiles: [runner]

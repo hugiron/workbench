@@ -1,9 +1,9 @@
 # (Re)start the whole stack, apply config changes, remove containers of deleted services and print the SSH key
-run: && key runner tunnel
+run: && key _runner tunnel
     docker compose up -d --build --force-recreate --remove-orphans
 
-# Start the optional GitLab runner, one for all groups, or remove it if it has no tokens in .env. Part of `just run`
-runner:
+# The part of `just run` that starts the optional GitLab runner, or removes it if there are no tokens in .env
+_runner:
     #!/usr/bin/env sh
     set -eu
     compose() { docker compose --profile runner "$@"; }

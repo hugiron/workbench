@@ -15,7 +15,7 @@ browser through Cloudflare, after a login there (step 5).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run`, `just key`, `just runner` and `just tunnel` commands
+justfile                        → the `just run`, `just key` and `just tunnel` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
@@ -172,15 +172,20 @@ from each other here.
    the commands that GitLab suggests.
 
    ```bash
-   GITLAB_RUNNER_TOKENS=my-group=glrt-xxx other-group=glrt-yyy
+   GITLAB_RUNNER_TOKENS=my-group=glrt-xxx
    ```
-3. Start the runner, or restart it with the new list. The rest of the stack keeps running, but running CI jobs are interrupted:
+3. Start the runner together with the rest of the stack:
 
    ```bash
-   just runner
+   just run
    ```
 
-To connect one more group, repeat these steps and add its token to the same line.
+**More groups.** A token works only for the group where it was created, so every group needs its own. Create a runner in the
+other group as in step 1, add its token to the same line after a space, and run `just run`:
+
+```bash
+GITLAB_RUNNER_TOKENS=my-group=glrt-xxx other-group=glrt-yyy
+```
 
 **Check:** the runner is **Online** in the list of each group in GitLab. If it is not, see `docker compose logs gitlab-runner`.
 
@@ -191,8 +196,8 @@ test:
   tags: [home]
 ```
 
-To disconnect a group, remove its token from the line and run `just runner`. To turn the runner off, clear the whole line.
-Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
+To disconnect a group, remove its token from the line and run `just run`. To turn the runner off, clear the whole line and run
+`just run`: the runner container is removed. Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
 
 ## Day-to-day
 
