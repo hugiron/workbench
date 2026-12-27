@@ -164,7 +164,7 @@ from each other here.
 
    | Setting | Value |
    |---|---|
-   | Tags | `home` |
+   | Tags | `self-hosted` |
    | Run untagged jobs | off, so that a job comes here only if it asks for this tag |
 
    For a project outside a group, use **Settings → CI/CD → Runners → Create project runner** there with the same values.
@@ -193,7 +193,7 @@ A job runs here if it has the tag in `.gitlab-ci.yml`:
 
 ```yaml
 test:
-  tags: [home]
+  tags: [self-hosted]
 ```
 
 To disconnect a group, remove its token from the line and run `just run`. To turn the runner off, clear the whole line and run
