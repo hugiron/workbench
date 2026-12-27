@@ -1,6 +1,19 @@
 # (Re)start the whole stack, apply config changes, remove containers of deleted services and print the SSH key
-run: && key tunnel
+run: && key runner tunnel
     docker compose up -d --build --force-recreate --remove-orphans
+
+# Start the optional GitLab runner, or remove it if it has no token in .env. Part of `just run`
+runner:
+    #!/usr/bin/env sh
+    set -eu
+    compose() { docker compose --profile runner "$@"; }
+
+    token=$(sed -n 's/^GITLAB_RUNNER_TOKEN=//p' .env | tail -n 1 | tr -d "\"' \r")
+    if [ -n "$token" ]; then
+        compose up -d --force-recreate gitlab-runner
+    elif [ -n "$(compose ps -aq gitlab-runner)" ]; then
+        compose rm --stop --force gitlab-runner
+    fi
 
 # Start the optional Cloudflare tunnel, or remove it if it is off in .env. Creates the tunnel the first time. Part of `just run`
 tunnel:

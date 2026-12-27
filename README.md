@@ -15,7 +15,7 @@ browser through Cloudflare, after a login there (step 5).
 and [Docker Compose](https://docs.docker.com/compose/install/) 2.23.1 or newer.
 
 ```
-justfile                        → the `just run`, `just key` and `just tunnel` commands
+justfile                        → the `just run`, `just key`, `just runner` and `just tunnel` commands
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
@@ -149,6 +149,42 @@ the new one, clear `TUNNEL_TOKEN` and run `just run`.
 
 If a device is lost, [revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
 
+### 6. GitLab CI on this machine (optional)
+
+A GitLab runner takes CI jobs from your GitLab projects and runs them here, each in its own container.
+
+Before turning it on, note that **a job is equal to root on this machine**. Jobs get its Docker to build images and start
+containers, and through it they can read everything in this stack: projects, the SSH key, the Claude login. A merge request
+runs its code before you review it, so connect only projects where you trust everyone who can push.
+
+1. In GitLab, open your group, then **Build → Runners → Create group runner**. The runner will serve all projects of the group.
+
+   | Setting | Value |
+   |---|---|
+   | Tags | `home` |
+   | Run untagged jobs | off, so that a job comes here only if it asks for this tag |
+
+   For a single project, use **Settings → CI/CD → Runners → Create project runner** there with the same values.
+2. GitLab shows a token that starts with `glrt-`. Put it in `GITLAB_RUNNER_TOKEN` in `.env`. Skip the commands that GitLab
+   suggests: the runner is configured in `docker-compose.yml`.
+3. Start the runner. This does not restart the rest of the stack:
+
+   ```bash
+   just runner
+   ```
+
+**Check:** the runner is **Online** in the same list in GitLab. If it is not, see `docker compose logs gitlab-runner`.
+
+A job runs here if it has the tag in `.gitlab-ci.yml`:
+
+```yaml
+test:
+  tags: [home]
+```
+
+To turn it off, clear `GITLAB_RUNNER_TOKEN` in `.env` and run `just runner`. Plain `docker compose up` and `down` skip the runner:
+add `--profile runner`.
+
 ## Day-to-day
 
 To start the stack or apply any change in this repository or in `.env` (skills, agents, configs):
@@ -157,10 +193,11 @@ To start the stack or apply any change in this repository or in `.env` (skills, 
 just run
 ```
 
-Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
+Running agent sessions, terminals and CI jobs are interrupted; projects and data stay in the volumes.
 
 To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
-backlog-mcp is in `services/backlog/Dockerfile`, the version of the Cloudflare tunnel is in `docker-compose.yml`.
+backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel and the GitLab runner
+are in `docker-compose.yml`.
 
 **`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
