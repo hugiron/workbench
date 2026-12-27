@@ -95,6 +95,22 @@ services:
       - backlog:/data
     restart: unless-stopped
 
+  # Optional: runs CI jobs of any number of GitLab groups on this machine, each job in its own container next to the services.
+  # The profile keeps it out of a plain `docker compose up`: `just run` starts it if there are tokens in .env.
+  gitlab-runner:
+    image: gitlab/gitlab-runner:alpine-v19.7.0
+    profiles: [runner]
+    init: true
+    # The runner keeps its ID next to its config. In a volume the ID survives a restart, and GitLab sees the same machine.
+    entrypoint: [sh, /start/start.sh]
+    environment:
+      GITLAB_RUNNER_TOKENS: ${GITLAB_RUNNER_TOKENS:-}
+    volumes:
+      - ./services/gitlab-runner:/start:ro
+      - gitlab-runner:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
 # All data lives here; `docker compose down -v` deletes it
 volumes:
   tailscale:
@@ -104,6 +120,7 @@ volumes:
   workspaces:
   vscode:
   backlog:
+  gitlab-runner:
 
 configs:
   # Commit author and signing for the agents and VS Code; the key is in the shared ssh volume

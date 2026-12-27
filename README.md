@@ -24,6 +24,7 @@ services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, ag
 services/openchamber/extensions/ → OpenChamber extensions, built into the image: voice mode
 services/caddy/                 → project picker for VS Code
 services/backlog/Dockerfile     → backlog-mcp image with a fix for the login through Cloudflare
+services/gitlab-runner/         → config of the GitLab runner
 AGENTS.md                       → rules for changing this repository
 ```
 
@@ -149,6 +150,55 @@ the new one, clear `TUNNEL_TOKEN` and run `just run`.
 
 If a device is lost, [revoke its session](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) in Cloudflare.
 
+### 6. GitLab CI on this machine (optional)
+
+A GitLab runner takes CI jobs from your GitLab projects and runs them here, each in its own container. One runner serves any
+number of groups: each group only needs its own token. Together they run at most two jobs at a time.
+
+Before turning it on, note that **a job is equal to root on this machine**. Jobs get its Docker to build images and start
+containers, and through it they can read everything in this stack: projects, the SSH key, the Claude login. A merge request
+runs its code before you review it, so connect only projects where you trust everyone who can push. The groups are not isolated
+from each other here.
+
+1. In GitLab, open your group, then **Build → Runners → Create group runner**. It will serve all projects of the group.
+
+   | Setting | Value |
+   |---|---|
+   | Tags | `home` |
+   | Run untagged jobs | off, so that a job comes here only if it asks for this tag |
+
+   For a project outside a group, use **Settings → CI/CD → Runners → Create project runner** there with the same values.
+2. GitLab shows a token that starts with `glrt-`. Add it to `.env` after any name you like, for example the name of the group. Skip
+   the commands that GitLab suggests.
+
+   ```bash
+   GITLAB_RUNNER_TOKENS=my-group=glrt-xxx
+   ```
+3. Start the runner together with the rest of the stack:
+
+   ```bash
+   just run
+   ```
+
+**More groups.** A token works only for the group where it was created, so every group needs its own. Create a runner in the
+other group as in step 1, add its token to the same line after a space, and run `just run`:
+
+```bash
+GITLAB_RUNNER_TOKENS=my-group=glrt-xxx other-group=glrt-yyy
+```
+
+**Check:** the runner is **Online** in the list of each group in GitLab. If it is not, see `docker compose logs gitlab-runner`.
+
+A job runs here if it has the tag in `.gitlab-ci.yml`:
+
+```yaml
+test:
+  tags: [home]
+```
+
+To disconnect a group, remove its token from the line and run `just run`. To turn the runner off, clear the whole line and run
+`just run`: the runner container is removed. Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
+
 ## Day-to-day
 
 To start the stack or apply any change in this repository or in `.env` (skills, agents, configs):
@@ -157,10 +207,11 @@ To start the stack or apply any change in this repository or in `.env` (skills, 
 just run
 ```
 
-Running agent sessions and terminals are interrupted; projects and data stay in the volumes.
+Running agent sessions, terminals and CI jobs are interrupted; projects and data stay in the volumes.
 
 To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
-backlog-mcp is in `services/backlog/Dockerfile`, the version of the Cloudflare tunnel is in `docker-compose.yml`.
+backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel and the GitLab runner
+are in `docker-compose.yml`.
 
 **`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
