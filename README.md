@@ -25,6 +25,7 @@ services/openchamber/extensions/ → OpenChamber extensions, built into the imag
 services/caddy/                 → project picker for VS Code
 services/backlog/Dockerfile     → backlog-mcp image with a fix for the login through Cloudflare
 services/gitlab-runner/         → config of the GitLab runner
+services/docker-cleanup/        → daily cleanup of the Docker of this machine, runs together with the GitLab runner
 AGENTS.md                       → rules for changing this repository
 ```
 
@@ -153,7 +154,7 @@ If a device is lost, [revoke its session](https://developers.cloudflare.com/clou
 ### 6. GitLab CI on this machine (optional)
 
 A GitLab runner takes CI jobs from your GitLab projects and runs them here, each in its own container. One runner serves any
-number of groups: each group only needs its own token. Together they run at most two jobs at a time.
+number of groups: each group only needs its own token. Together they run at most eight jobs at a time.
 
 Before turning it on, note that **a job is equal to root on this machine**. Jobs get its Docker to build images and start
 containers, and through it they can read everything in this stack: projects, the SSH key, the Claude login. A merge request
@@ -196,8 +197,19 @@ test:
   tags: [self-hosted]
 ```
 
+**Cleanup.** Jobs leave images, containers and build cache in the Docker of this machine, so the `docker-cleanup` service starts
+together with the runner. Ten minutes after `just run` and then once a day it waits until no jobs run and deletes:
+
+- containers that stopped more than a day ago, except those of Docker Compose;
+- **all images that are more than a day old and have no container**, also those that have nothing to do with CI. Docker
+  downloads them again when they are needed. An image that you built by hand and did not push is lost;
+- the least recently used build cache above 20 GB. Cache that is also a part of an existing image stays: deleting it would
+  not free any space.
+
+Volumes are never deleted. The limits are in `docker-compose.yml`. To see what was deleted: `docker compose logs docker-cleanup`.
+
 To disconnect a group, remove its token from the line and run `just run`. To turn the runner off, clear the whole line and run
-`just run`: the runner container is removed. Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
+`just run`: the containers of the runner and the cleanup are removed. Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
 
 ## Day-to-day
 
@@ -210,8 +222,8 @@ just run
 Running agent sessions, terminals and CI jobs are interrupted; projects and data stay in the volumes.
 
 To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
-backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel and the GitLab runner
-are in `docker-compose.yml`.
+backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel, the GitLab runner
+and the Docker client for the cleanup are in `docker-compose.yml`.
 
 **`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
 
