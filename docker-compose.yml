@@ -111,6 +111,22 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
 
+  # Starts together with the runner: CI jobs leave images, containers and build cache in the Docker of this machine
+  docker-cleanup:
+    image: docker:29.10.2-cli
+    profiles: [runner]
+    init: true
+    entrypoint: [sh, /start/start.sh]
+    environment:
+      UNUSED_SECONDS: 86400   # images and stopped containers younger than this stay
+      BUILD_CACHE_SIZE: 20gb
+      FIRST_PAUSE_SECONDS: 600
+      MAX_WAIT_SECONDS: 21600   # for running jobs, then it cleans anyway
+    volumes:
+      - ./services/docker-cleanup:/start:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
 # All data lives here; `docker compose down -v` deletes it
 volumes:
   tailscale:
