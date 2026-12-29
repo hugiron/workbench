@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
 
   openchamber:
-    build: ./services/openchamber   # the official image plus Claude Code
+    build: ./services/openchamber   # the official image plus Claude Code and Antigravity CLI
     environment:
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
       OPENCHAMBER_LAN_URL: https://agent.${TAILNET}   # without a UI password, no other domain name is accepted
@@ -44,6 +44,8 @@ services:
       OPENCHAMBER_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       CLAUDE_CONFIG_DIR: /home/openchamber/.local/share/claude-code   # keeps the login in the opencode volume
       DISABLE_AUTOUPDATER: "1"   # the Dockerfile sets the Claude Code version
+      AGY_CLI_DISABLE_AUTO_UPDATE: "true"   # and the agy version
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true"   # the container has no keyring; the sign-in stays in the gemini volume
     configs:
       - source: gitconfig
         target: /home/openchamber/.gitconfig   # OpenChamber shows it as the System identity
@@ -51,6 +53,7 @@ services:
       - ./services/openchamber/opencode:/home/openchamber/.config/opencode
       - openchamber:/home/openchamber/.config
       - opencode:/home/openchamber/.local
+      - gemini:/home/openchamber/.gemini
       - ssh:/home/openchamber/.ssh
       - workspaces:/home/openchamber/workspaces
     restart: unless-stopped
@@ -132,6 +135,7 @@ volumes:
   tailscale:
   openchamber:
   opencode:
+  gemini:
   ssh:
   workspaces:
   vscode:

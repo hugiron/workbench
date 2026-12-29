@@ -19,7 +19,7 @@ justfile                        → the `just run`, `just key` and `just tunnel`
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
-services/openchamber/Dockerfile → OpenChamber image with Claude Code
+services/openchamber/Dockerfile → OpenChamber image with Claude Code and Antigravity CLI
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/openchamber/extensions/ → OpenChamber extensions, built into the image: voice mode
 services/caddy/                 → project picker for VS Code
@@ -221,11 +221,12 @@ just run
 
 Running agent sessions, terminals and CI jobs are interrupted; projects and data stay in the volumes.
 
-To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
+To update OpenChamber, Claude Code or Antigravity CLI, change its version in `services/openchamber/Dockerfile` and run `just run`.
+The commit of the Antigravity Agent plugin is in the same file. The version of
 backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel, the GitLab runner
 and the Docker client for the cleanup are in `docker-compose.yml`.
 
-**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude login. Without `-v` they are kept.
+**`docker compose down -v` deletes the volumes**, including the projects, tasks, the SSH key and the Claude and Google logins. Without `-v` they are kept.
 
 ## Good to know
 
