@@ -19,7 +19,7 @@ justfile                        → the `just run`, `just key` and `just tunnel`
 docker-compose.yml
 .env.example                    → copy to .env (secrets, not in git)
 services/openchamber/README.md  → setting up OpenChamber after the installation
-services/openchamber/Dockerfile → OpenChamber image with Claude Code
+services/openchamber/Dockerfile → OpenChamber image with Claude Code and mise
 services/openchamber/opencode/  → OpenCode config: opencode.jsonc, skills/, agents/, commands/
 services/openchamber/extensions/ → OpenChamber extensions, built into the image: voice mode
 services/caddy/                 → project picker for VS Code
@@ -211,6 +211,40 @@ Volumes are never deleted. The limits are in `docker-compose.yml`. To see what w
 To disconnect a group, remove its token from the line and run `just run`. To turn the runner off, clear the whole line and run
 `just run`: the containers of the runner and the cleanup are removed. Plain `docker compose up` and `down` skip the runner: add `--profile runner`.
 
+## Tools of a project
+
+The agents build and test a project with its own tools: compilers, linters, build systems. [mise](https://mise.jdx.dev) installs
+them, each project gets its own versions, and nothing about a project is written in this repository.
+
+**A project with `mise.toml`**: run this once in its folder, in the terminal of OpenChamber, or ask an agent to do it:
+
+```bash
+mise install
+```
+
+After that the tools work in every command of the agents and in new worktrees. When the project changes a version, mise
+installs it at the first use.
+
+**A project without `mise.toml`**: install its tools for all projects, the repository stays as it is. For example, Bazel:
+
+```bash
+mise use -g 'github:bazelbuild/bazelisk[rename_exe=bazel]'
+```
+
+This is Bazelisk, which takes the version of Bazel from `.bazelversion` of the project. Names of other tools are in the
+[registry](https://mise.jdx.dev/registry.html), for example `mise use -g java@21`. If a project has `mise.toml`, its versions are used
+there instead of these.
+
+**System packages**, such as a C++ compiler, are not in mise. List them in `.env` and run `just run`:
+
+```bash
+APT_PACKAGES=build-essential unzip
+```
+
+**Check:** in the folder of the project, `mise ls --current` shows the tools without `(missing)`.
+
+The agents have no Docker: it would give them root on this machine. Run tests that need it in CI.
+
 ## Day-to-day
 
 To start the stack or apply any change in this repository or in `.env` (skills, agents, configs):
@@ -221,7 +255,7 @@ just run
 
 Running agent sessions, terminals and CI jobs are interrupted; projects and data stay in the volumes.
 
-To update OpenChamber or Claude Code, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
+To update OpenChamber, Claude Code or mise, change its version in `services/openchamber/Dockerfile` and run `just run`. The version of
 backlog-mcp is in `services/backlog/Dockerfile`, the versions of the Cloudflare tunnel, the GitLab runner
 and the Docker client for the cleanup are in `docker-compose.yml`.
 
