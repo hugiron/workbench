@@ -26,11 +26,11 @@ Choose one or more. The agents can read these credentials, so use a separate API
   with Google and paste the authorization code back:
 
   ```bash
-  agy acp --login --app-data-dir opencode-agent
+  agy-login
   ```
 
-  The models appear under **Antigravity Agent**; if they do not, run `just run`. Do not use the **Sign in with Google (agy)**
-  button of this provider: it opens the browser inside the container. Run the command again to switch accounts.
+  It also connects the provider: **Settings → Providers** has no sign-in button for it. The models appear under
+  **Antigravity Agent**. Run the command again to switch accounts.
 
 The built-in `opencode` provider is turned off in `opencode/opencode.jsonc` (`policies`): its free models send your code to
 OpenCode's servers.

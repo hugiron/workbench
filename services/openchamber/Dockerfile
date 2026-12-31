@@ -42,6 +42,7 @@ USER openchamber
 
 # agy belongs to root, so it cannot update itself. `agy --version` fails the build if the binary does not run.
 COPY --from=agy /tmp/antigravity /usr/local/bin/agy
+COPY --chmod=755 agy-login.mjs /usr/local/bin/agy-login
 # The new volume for the agy sign-in takes its owner from this folder
 RUN mkdir /home/openchamber/.gemini && agy --version
 
