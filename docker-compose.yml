@@ -36,7 +36,10 @@ services:
     restart: unless-stopped
 
   openchamber:
-    build: ./services/openchamber   # the official image plus Claude Code and Antigravity CLI
+    build:
+      context: ./services/openchamber   # the official image plus Claude Code, Antigravity CLI and mise
+      args:
+        APT_PACKAGES: ${APT_PACKAGES:-}
     environment:
       OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN: "true"   # "LAN" here means the tailnet only
       OPENCHAMBER_LAN_URL: https://agent.${TAILNET}   # without a UI password, no other domain name is accepted
@@ -54,6 +57,7 @@ services:
       - openchamber:/home/openchamber/.config
       - opencode:/home/openchamber/.local
       - gemini:/home/openchamber/.gemini
+      - cache:/home/openchamber/.cache   # downloads and build caches of the projects
       - ssh:/home/openchamber/.ssh
       - workspaces:/home/openchamber/workspaces
     restart: unless-stopped
@@ -136,6 +140,7 @@ volumes:
   openchamber:
   opencode:
   gemini:
+  cache:
   ssh:
   workspaces:
   vscode:
