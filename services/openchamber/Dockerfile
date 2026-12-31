@@ -8,6 +8,24 @@ RUN set -e; for extension in */; do \
     (cd "$extension" && bun install --frozen-lockfile --ignore-scripts && bun run build && rm -rf node_modules src test); \
   done
 
+# Antigravity CLI (agy), used by the Antigravity Agent plugin. To update, take the URLs of the new version from
+# https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json (and linux_arm64.json)
+# and the SHA-256 of both archives.
+FROM openchamber AS agy-amd64
+ADD --checksum=sha256:308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b --chown=openchamber \
+  https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.5-6320729260687360/linux-x64/cli_linux_x64.tar.gz /tmp/agy.tar.gz
+FROM openchamber AS agy-arm64
+ADD --checksum=sha256:d6e8f61839a3a4a6fa9e81c2c2621dca02949173f1fa6bc5676f89b8b65abd77 --chown=openchamber \
+  https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.5-6320729260687360/linux-arm/cli_linux_arm64.tar.gz /tmp/agy.tar.gz
+FROM agy-${TARGETARCH} AS agy
+RUN tar -xzf /tmp/agy.tar.gz -C /tmp antigravity
+
+# The Antigravity Agent plugin, pinned to a commit: it is third-party code. OpenCode cannot install it from the
+# `git+https` address in its README, so it is built into the image.
+FROM openchamber AS agy-agent
+ADD --chown=openchamber https://github.com/NeuralNomadsAI/opencode-agy-agent.git#11eeb7ffa70cf9b70d4c9b6933143f661fc5970f /tmp/agy-agent
+RUN cd /tmp/agy-agent && npm ci --omit=dev --ignore-scripts
+
 FROM openchamber
 
 # `claude --version` fails the build if the native binary was not installed.
@@ -38,6 +56,14 @@ RUN echo 'PATH="$HOME/.local/share/mise/shims:$PATH"' > /etc/profile.d/mise.sh
 USER openchamber
 # A new volume takes the owner of this folder.
 RUN mkdir -p /home/openchamber/.cache
+
+# agy belongs to root, so it cannot update itself. `agy --version` fails the build if the binary does not run.
+COPY --from=agy /tmp/antigravity /usr/local/bin/agy
+COPY --chmod=755 agy-login.mjs /usr/local/bin/agy-login
+# The new volume for the agy sign-in takes its owner from this folder
+RUN mkdir /home/openchamber/.gemini && agy --version
+
+COPY --from=agy-agent /tmp/agy-agent /opt/workbench/plugins/agy-agent
 
 # The setup waits in the background until OpenChamber answers. The original entrypoint stays the main process.
 COPY --from=extensions /tmp/extensions /opt/workbench/extensions

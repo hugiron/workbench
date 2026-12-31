@@ -6,7 +6,7 @@ in Docker volumes, so an update or `just run` does not reset them.
 
 | Step | Repeat | Your choice |
 |---|---|---|
-| [1. LLM provider](#1-llm-provider) | once | API key or Claude subscription |
+| [1. LLM provider](#1-llm-provider) | once | API key, Claude subscription or Google AI plan |
 | [2. Voice input](#2-voice-input) | once | speech model, sending without a check |
 | [3. Voice mode](#3-voice-mode) (optional) | once | voice of the answers |
 | [4. Backlog rules](#4-backlog-rules) | once, and after a backlog-mcp update | |
@@ -16,12 +16,21 @@ Steps 1–4 need no project: use **+** in the **Chats** section of the sidebar t
 
 ## 1. LLM provider
 
-Choose one or both. The agents can read these credentials, so use a separate API key for this stack.
+Choose one or more. The agents can read these credentials, so use a separate API key for this stack.
 
 - **API key**: connect the provider in **Settings → Providers**.
 - **Claude subscription**: open a chat, connect **Claude Agent** in **Settings → Providers** and press the
   sign-in button next to the account. It runs `claude auth login` in the OpenChamber terminal, where you finish signing
   in. If there is no button, run the command there yourself.
+- **Google AI plan** (Gemini models only): run this command in the OpenChamber terminal, open the link it prints, sign in
+  with Google and paste the authorization code back:
+
+  ```bash
+  agy-login
+  ```
+
+  It also connects the provider: **Settings → Providers** has no sign-in button for it. The models appear under
+  **Antigravity Agent**. Run the command again to switch accounts.
 
 The built-in `opencode` provider is turned off in `opencode/opencode.jsonc` (`policies`): its free models send your code to
 OpenCode's servers.

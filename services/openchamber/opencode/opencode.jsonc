@@ -2,6 +2,8 @@
   "$schema": "https://opencode.ai/config.json",
   // Hides the built-in OpenCode provider and its models
   "policies": [{ "action": "provider.use", "resource": "opencode", "effect": "deny" }],
+  // Gemini models of a Google AI plan through Antigravity CLI. The Dockerfile puts the plugin there.
+  "plugins": ["/opt/workbench/plugins/agy-agent"],
   "mcp": {
     "backlog": { "type": "remote", "url": "http://backlog:3009/mcp?computer=workbench" }
   },
